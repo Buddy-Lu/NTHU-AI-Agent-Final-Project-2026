@@ -3,6 +3,7 @@
 //     --dry: no avatar server needed (still calls the LLM)     --twitch: also answer that channel's chat
 import { readFileSync } from 'node:fs';
 import { talk } from '../agent/voice.mjs';
+import { createGuard, createGate } from '../agent/guard.mjs';
 import { runCues, chatNote, checkCues, postChat } from './chat.mjs';
 import { connectTwitch, createInbox, channelName } from './twitch.mjs';
 import { loadPersona, checkPersona, pickStory, pickJokes, storyNote, jokeNote } from '../persona/persona.mjs';
@@ -22,13 +23,15 @@ if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 const show = m => console.log(`  [chat] ${m.user} (${m.role}): ${m.text}`);
 const opts = dry ? { post: async m => show(m), sleep: async () => {} } : {};
 
-// real viewers: shown on the overlay as they arrive, answered in the next pause
+// real viewers: once the guard allows a message it is shown on the overlay and answered in the next pause
 const inbox = createInbox();
-const twitch = channel && connectTwitch(channel, m => {
+const check = createGuard();
+const gate = createGate(m => check(`${m.user}: ${m.text}`), async m => {
   inbox.add(m);
   if (dry) return console.log(`  [twitch] ${m.user}: ${m.text}`);
-  postChat(m).catch(e => console.error(`  [twitch] overlay: ${e.message}`));
+  await postChat(m).catch(e => console.error(`  [twitch] overlay: ${e.message}`));
 });
+const twitch = channel && connectTwitch(channel, gate);
 if (twitch) {
   const ok = await Promise.race([twitch.joined.then(() => true), new Promise(r => setTimeout(r, 10000, false).unref())]);
   console.log(ok ? `joined Twitch #${channel} (read-only)` : `could not join #${channel} yet; going on with the bots`);

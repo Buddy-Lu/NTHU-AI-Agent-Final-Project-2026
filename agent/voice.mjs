@@ -5,6 +5,7 @@
 import { join } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { EMOTIONS, GESTURES, EFFECTS } from '../avatar/catalog.mjs';
+import { createGuard } from './guard.mjs';
 
 try { process.loadEnvFile(join(import.meta.dirname, '..', '.env')); } catch {}   // or ANTHROPIC_API_KEY already set
 const AVATAR = process.env.AVATAR_URL || 'http://localhost:8080';
@@ -123,6 +124,7 @@ export function chunks(text, max = 25) {
 }
 
 const client = new Anthropic();
+const guardLine = createGuard({ client });
 
 // Silence before a clip, in ms. Tune by ear. Every clip already has ~0.3 s of silence around its speech, so line: 0 is a normal gap.
 //   turn: a breath before a new turn   line: between two lines   beat: a "..." line   toLaugh/afterLaugh: around a laugh
@@ -145,7 +147,8 @@ async function say(body, record) {
 // Stream one turn. Resolves with the parsed lines once every line has been handed to the avatar.
 // history: pass the same array every turn so she remembers what she said; this turn is appended to it.
 // record: an array that collects every clip (see say()), for tests/show.mjs --record.
-export async function talk(prompt, { dry = false, history = [], record } = {}) {
+// guard: the bigotry filter. A blocked line is not spoken or subtitled.
+export async function talk(prompt, { dry = false, history = [], record, guard = guardLine } = {}) {
   const stream = client.messages.stream({
     model: 'claude-haiku-5-5',
     max_tokens: 4096,
@@ -158,7 +161,11 @@ export async function talk(prompt, { dry = false, history = [], record } = {}) {
   let buf = '', effects = new Set(), sent = Promise.resolve();
   let pause = PAUSE.turn;   // silence before the next clip; the page waits it out
   const turn = { lines: 0, style: '', base: '', mood: '', swung: false, laughed: false };
-  const post = body => { if (!dry) sent = sent.then(() => say(body, record)); };
+  // ok: the guard's verdict on the line this clip belongs to. It is asked for as soon as the line is written,
+  // so the check runs while earlier clips are synthesized.
+  const post = (body, ok = true) => { sent = sent.then(async () => { if (await ok && !dry) await say(body, record); }); };
+  const spoken = [];
+  let lastOk = true;
   const emit = raw => {
     if (!raw.trim()) return;
     const p = steady(parseLine(raw, effects, turn.base), turn);
@@ -166,17 +173,26 @@ export async function talk(prompt, { dry = false, history = [], record } = {}) {
     if (!lines.length) console.log(`  (first line after ${Date.now() - t0} ms)`);
     lines.push(p);
     if (p.pause) { pause = PAUSE.beat; console.log('  ...'); }
+    let ok = true;
+    if (p.text) {
+      ok = guard(p.text, spoken);
+      spoken.push(p.text);
+      ok.then(v => { if (!v) console.log(`  [guard] blocked: ${p.text}`); });
+    }
     if (p.text || p.cmds.length) {
       const acts = p.cmds.map(c => `${c.tool}(${Object.values(c.args).join(',')})`).join(' ') + (p.dropped.length ? `  dropped: ${p.dropped}` : '');
       console.log(`(${p.style}) ${p.text}${acts ? `\n  ${acts}` : ''}`);
-      chunks(p.text).forEach((text, i) => post({ text, style: p.style, cmds: i ? [] : p.cmds, pause_ms: i ? 0 : pause }));
+      chunks(p.text).forEach((text, i) => post({ text, style: p.style, cmds: i ? [] : p.cmds, pause_ms: i ? 0 : pause }, ok));
       pause = PAUSE.line;
     }
+    if (p.text) lastOk = ok;
     // a laugh after the punchline: a pre-recorded clip with a laughing face, then her mood face again. At most one per turn.
     if (p.laugh && !turn.laughed) {
       turn.laughed = true;
       console.log('  !laugh');
-      post({ sfx: 'laugh', pause_ms: PAUSE.toLaugh, cmds: [{ tool: 'avatar_express', args: { emotion: 'laugh' } }, { tool: 'avatar_gesture', args: { gesture: 'giggle' } }] });
+      // no laugh after a blocked punchline (a bare !laugh line follows the last spoken one)
+      const punch = p.text ? ok : lastOk;
+      post({ sfx: 'laugh', pause_ms: PAUSE.toLaugh, cmds: [{ tool: 'avatar_express', args: { emotion: 'laugh' } }, { tool: 'avatar_gesture', args: { gesture: 'giggle' } }] }, punch);
       post({ text: '', cmds: turn.mood ? [{ tool: 'avatar_express', args: { emotion: turn.mood } }] : [] });
       pause = PAUSE.afterLaugh;
     }
