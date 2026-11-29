@@ -66,11 +66,14 @@ Output format, strictly:
 
 const TAG = /\[([a-z_]+)\]/g;
 
-// !grab, !hover S, !place: her moves on the tier board
-const BOARD = /!(grab|place)\b|!hover\b(?:[\s(]+([SABCDF])\b\)?)?/g;
+// !grab, !hover S, !place: her moves on the tier board. She sometimes writes "!place A" too; that letter goes
+// with the tag (it is not read out), but only in brackets or at the end of a phrase, so "!grab A card" keeps its "A".
+const BOARD = /!(grab|place)\b(?:\s*\([SABCDF]\)|\s+[SABCDF](?=\s*(?:$|[.,!?])))?|!hover\b(?:[\s(]+([SABCDF])\b\)?)?/g;
 
 // Added to the director's note when a card is up. She never names the card: the director has armed it.
-export const boardNote = tier => `The tier board is on screen with this card on it. Move it with tags inside your lines: !grab on the line where you pick it up, !hover with a tier letter (!hover S, !hover F) as you wave it around, two to four times, and !place exactly once, on the line where you drop it into ${tier} tier. The tags are silent.`;
+export const boardNote = (tier, fast) => `The tier board is on screen with this card on it. Move it with tags inside your lines: ${fast
+  ? `!grab on your first line and !place on your last, where you drop it into ${tier} tier.`
+  : `!grab on the line where you pick it up, !hover with a tier letter (!hover S, !hover F) as you wave it around, two to four times, and !place exactly once, on the line where you drop it into ${tier} tier.`} The tags are silent.`;
 
 // One output line -> { text, style, laugh, pause, cmds, board, effects, dropped }. laugh: the line has !laugh (she laughs after it).
 // pause: the line is "...", a beat of silence. board: the line's tier board moves, in order.
@@ -156,9 +159,9 @@ async function say(body, record) {
 // history: pass the same array every turn so she remembers what she said; this turn is appended to it.
 // record: an array that collects every clip (see say()), for tests/show.mjs --record.
 // guard: the bigotry filter. A blocked line is not spoken or subtitled.
-// card: { id, tier } puts that card in her hands for this turn; it ends up in that tier even if she forgets !place.
+// card: { id, tier, fast } puts that card in her hands for this turn; it ends up in that tier even if she forgets !place.
 export async function talk(prompt, { dry = false, history = [], record, guard = guardLine, card } = {}) {
-  if (card) prompt = `${prompt}\n${boardNote(card.tier)}`;
+  if (card) prompt = `${prompt}\n${boardNote(card.tier, card.fast)}`;
   const stream = client.messages.stream({
     model: 'claude-haiku-5-5',
     max_tokens: 4096,

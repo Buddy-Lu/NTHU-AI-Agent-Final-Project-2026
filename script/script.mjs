@@ -29,8 +29,11 @@ export function checkScript({ segments = [], cards = [], cues = [] }) {
       !(c.facts?.length === 2) && 'needs 2 facts',
       !c.tags?.length && 'no tags',
       // chat is what makes her react: quiet cards get a story instead, every other card needs pause cues
+      // fast cards are a lightning round: placed in one short turn, with no chat (their cues are not played)
+      c.fast && c.quiet && 'fast card cannot be quiet',
+      c.fast && c.first_tier !== c.final_tier && 'fast card cannot flip',
       c.quiet && paused && 'quiet card has pause cues',
-      !c.quiet && !paused && 'no pause cues but not marked quiet',
+      !c.quiet && !c.fast && !paused && 'no pause cues but not marked quiet or fast',
       c.quiet && c.first_tier !== c.final_tier && 'quiet card cannot flip',
     ].filter(Boolean).map(p => `card ${c.id}: ${p}`));
   }
