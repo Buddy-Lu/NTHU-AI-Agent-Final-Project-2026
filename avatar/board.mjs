@@ -10,6 +10,15 @@ import { loadScript, showOrder, TIERS } from '../script/script.mjs';
 
 export const ACTIONS = ['arm', 'grab', 'hover', 'place', 'reset'];
 
+// The moves that came with one spoken clip, spread over its length so each can be seen.
+export async function playMoves(board, moves, ms, changed, sleep = t => new Promise(done => setTimeout(done, t))) {
+  for (const [i, m] of moves.entries()) {
+    if (i && ms) await sleep(ms / moves.length);
+    const err = board.move(m);
+    if (err) console.warn(`board: ${err}`); else changed();
+  }
+}
+
 export function createBoard(script = loadScript()) {
   const cards = showOrder(script);
   let tiers, armed, held, over;

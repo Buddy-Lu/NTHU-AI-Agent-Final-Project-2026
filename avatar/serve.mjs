@@ -6,6 +6,8 @@
 //                    show text as the subtitle. Replies {id, ms} once the audio is ready (ms = clip length).
 //                    "sfx": "laugh" plays a random pre-recorded clip from avatar/voice/laugh/ instead of TTS (no wait).
 //                    "pause_ms": silence on the page before this clip starts (after the previous one ends).
+//                    "board": tier board moves (see /board) to make while this clip plays.
+//   POST /clip-started -> {"cue": "..."}: the avatar page says a clip with board moves began; the moves run once
 //   GET  /audio/:id -> the synthesized clip
 //   GET  /events  -> Server-Sent Events stream the avatar page listens on
 //   POST /chat    -> {"user": "...", "text": "..."}: show one chat message on the overlay (chat.html)
@@ -17,7 +19,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { TOOLS, validate } from './catalog.mjs';
 import { synth, engineName, warmup } from './tts.mjs';
-import { createBoard } from './board.mjs';
+import { createBoard, playMoves, ACTIONS } from './board.mjs';
 
 const root = import.meta.dirname;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.moc3': 'application/octet-stream' };
@@ -27,6 +29,9 @@ const chatPages = new Set();
 const boardPages = new Set();
 const board = createBoard();   // the script is read at start; restart the server after editing it
 const boardEvent = () => `data: ${JSON.stringify(board.state())}\n\n`;
+const boardChanged = () => { for (const p of boardPages) p.write(boardEvent()); };
+const cues = new Map();   // cue -> { moves, ms }, waiting for their clip to start
+let nextCue = 1;
 
 const clips = new Map();   // id -> { body, type, ms }, dropped after 2 min
 let nextId = 1;
@@ -89,8 +94,17 @@ createServer(async (req, res) => {
     try { body = await readBody(req); } catch { return json(res, 400, { error: 'invalid JSON' }); }
     const err = board.move(body ?? {});
     if (err) return json(res, 400, { error: err });
-    for (const p of boardPages) p.write(boardEvent());
+    boardChanged();
     return json(res, 200, { ok: true, pages: boardPages.size });
+  }
+  if (url.pathname === '/clip-started') {
+    if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
+    let body;
+    try { body = await readBody(req); } catch { return json(res, 400, { error: 'invalid JSON' }); }
+    const due = cues.get(body?.cue);
+    cues.delete(body?.cue);   // with several avatar pages open, the first report wins
+    if (due) playMoves(board, due.moves, due.ms, boardChanged);   // the first move happens before the reply
+    return json(res, 200, { ok: true, moves: due?.moves.length ?? 0 });
   }
   if (url.pathname === '/tools') return json(res, 200, TOOLS);
   if (url.pathname === '/cmd') {
@@ -107,7 +121,8 @@ createServer(async (req, res) => {
     if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
     let body;
     try { body = await readBody(req); } catch { return json(res, 400, { error: 'invalid JSON' }); }
-    const { text = '', style = '', voice = '', sfx = '', cmds = [], flush = false, pause_ms = 0 } = body ?? {};
+    const { text = '', style = '', voice = '', sfx = '', cmds = [], flush = false, pause_ms = 0, board: moves = [] } = body ?? {};
+    if (!Array.isArray(moves) || moves.length > 12 || !moves.every(m => ACTIONS.includes(m?.action))) return json(res, 400, { error: 'board must be a list of at most 12 board moves' });
     if (!Number.isInteger(pause_ms) || pause_ms < 0 || pause_ms > 5000) return json(res, 400, { error: 'pause_ms must be an integer 0-5000' });
     if (typeof style !== 'string' || style.length > 200) return json(res, 400, { error: 'style must be a string of at most 200 chars' });
     if (typeof voice !== 'string' || !/^\w{0,40}$/.test(voice)) return json(res, 400, { error: 'voice must be a voice name' });
@@ -128,7 +143,13 @@ createServer(async (req, res) => {
       clips.set(id, clip);
       setTimeout(() => clips.delete(id), 120_000);
     }
-    push({ say: { id, text, cmds, ms, flush, pause_ms } });
+    let cue;
+    if (moves.length) {
+      cue = String(nextCue++);
+      cues.set(cue, { moves, ms });
+      setTimeout(() => cues.delete(cue), 600_000);
+    }
+    push({ say: { id, text, cmds, ms, flush, pause_ms, cue } });
     return json(res, 200, { ok: true, id, ms, engine: engineName(), pages: pages.size });
   }
   if (url.pathname.startsWith('/audio/')) {

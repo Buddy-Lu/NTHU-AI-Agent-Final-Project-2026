@@ -1,6 +1,6 @@
 // node avatar/board.check.mjs — tier board moves (no network).
 import assert from 'node:assert/strict';
-import { createBoard } from './board.mjs';
+import { createBoard, playMoves } from './board.mjs';
 import { loadScript, showOrder, TIERS } from '../script/script.mjs';
 
 const script = loadScript();
@@ -42,5 +42,13 @@ for (const c of showOrder(script)) for (const tier of [c.first_tier, c.final_tie
   board.move({ action: 'place' });
 }
 for (const c of script.cards) assert.deepEqual(where(c.id), [c.final_tier]);
+
+// moves that come with a clip are spread over it, in order
+board.move({ action: 'reset' });
+const waits = [], seen = [];
+await playMoves(board, [{ action: 'arm', card: 'grok', tier: 'D' }, { action: 'hover', tier: 'S' }, { action: 'place' }], 3000,
+  () => seen.push(board.state().over ?? board.state().tiers.D.length), async t => waits.push(t));
+assert.deepEqual(waits, [1000, 1000]);
+assert.deepEqual(seen, [0, 'S', 1]);
 
 console.log('board ok');

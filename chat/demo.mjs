@@ -41,13 +41,17 @@ if (twitch) {
   console.log(ok ? `joined Twitch #${channel} (read-only)` : `could not join #${channel} yet; going on with the bots`);
 }
 
+// start from an empty tier board
+if (!dry) await fetch(`${process.env.AVATAR_URL || 'http://localhost:8080'}/board`, { method: 'POST', body: '{"action":"reset"}' })
+  .then(r => r.ok || console.error(`  board reset: ${r.status} (restart the avatar server?)`));
+
 const history = [];
 for (const card of cards.filter(c => !only.length || only.includes(c.id))) {
   console.log(`\n### ${card.name}`);
   const [, rant] = await Promise.all([
     talk([`Next card on your AI tier list: ${card.name}. Rant about it (your angle: ${card.angle}) and put it in ${card.first_tier} tier.`,
       card.facts && `Facts about it (react to one, do not recite them): ${card.facts.join('; ')}.`,
-      jokeNote(pickJokes(persona, card.tags))].filter(Boolean).join('\n'), { dry, history }),
+      jokeNote(pickJokes(persona, card.tags))].filter(Boolean).join('\n'), { dry, history, card: { id: card.id, tier: card.first_tier } }),
     runCues(cues, card.id, 'rant', opts),
   ]);
   const cued = await runCues(cues, card.id, 'pause', opts);
@@ -57,6 +61,8 @@ for (const card of cards.filter(c => !only.length || only.includes(c.id))) {
   // quiet chat: tell one of her stories instead of answering
   const story = batch.length ? null : pickStory(persona, card.tags);
   if (story) console.log(`  [story] ${story.title}`);
-  await talk(`${story ? storyNote(story) : chatNote(batch)}\n${move}`, { dry, history });
+  // only a flip puts the card back in her hands
+  const flip = card.final_tier === card.first_tier ? undefined : { id: card.id, tier: card.final_tier };
+  await talk(`${story ? storyNote(story) : chatNote(batch)}\n${move}`, { dry, history, card: flip });
 }
 if (twitch) twitch.close();

@@ -137,7 +137,7 @@ const sub = document.getElementById('sub');
 let chain = Promise.resolve(), gen = 0, playing = null, subTimer = 0;
 addEventListener('pointerdown', () => ctx.resume());   // normal browsers need a click once; OBS does not
 
-function say({ id, text, cmds = [], flush, pause_ms = 0 }) {
+function say({ id, text, cmds = [], flush, pause_ms = 0, cue }) {
   if (flush) { gen++; playing?.stop(); chain = Promise.resolve(); }
   const g = gen;
   const audio = id ? fetch(`/audio/${id}`).then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)) : null;   // fetch now, play in turn
@@ -146,6 +146,8 @@ function say({ id, text, cmds = [], flush, pause_ms = 0 }) {
     if (pause_ms) await new Promise(r => setTimeout(r, pause_ms));   // a beat of silence before this clip
     if (g !== gen) return;
     for (const c of cmds) run(c.tool, c.args);
+    // tier board moves start with the clip; waiting for the reply keeps the clips' moves in order
+    if (cue) await fetch('/clip-started', { method: 'POST', body: JSON.stringify({ cue }) }).catch(e => console.warn('avatar: board', e));
     if (text) { clearTimeout(subTimer); sub.textContent = text; }
     if (buf) await new Promise(done => {
       playing = Object.assign(ctx.createBufferSource(), { buffer: buf, onended: done });
