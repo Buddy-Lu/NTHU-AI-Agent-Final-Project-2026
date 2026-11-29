@@ -10,17 +10,23 @@
 //   GET  /events  -> Server-Sent Events stream the avatar page listens on
 //   POST /chat    -> {"user": "...", "text": "..."}: show one chat message on the overlay (chat.html)
 //   GET  /chat-events -> Server-Sent Events stream the chat overlay listens on
+//   POST /board   -> {"action": "arm|grab|hover|place|reset", "card": "...", "tier": "..."}: move on the tier board (board.html)
+//   GET  /board-events -> Server-Sent Events: the whole board, on connect and after every move
 import { createServer } from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { TOOLS, validate } from './catalog.mjs';
 import { synth, engineName, warmup } from './tts.mjs';
+import { createBoard } from './board.mjs';
 
 const root = import.meta.dirname;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.moc3': 'application/octet-stream' };
 const port = process.env.PORT || 8080;
 const pages = new Set();
 const chatPages = new Set();
+const boardPages = new Set();
+const board = createBoard();   // the script is read at start; restart the server after editing it
+const boardEvent = () => `data: ${JSON.stringify(board.state())}\n\n`;
 
 const clips = new Map();   // id -> { body, type, ms }, dropped after 2 min
 let nextId = 1;
@@ -69,6 +75,22 @@ createServer(async (req, res) => {
     if (typeof text !== 'string' || !text || text.length > 200) return json(res, 400, { error: 'text must be 1-200 chars' });
     for (const p of chatPages) p.write(`data: ${JSON.stringify({ user, text })}\n\n`);
     return json(res, 200, { ok: true, pages: chatPages.size });
+  }
+  if (url.pathname === '/board-events') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    res.write(boardEvent());
+    boardPages.add(res);
+    req.on('close', () => boardPages.delete(res));
+    return;
+  }
+  if (url.pathname === '/board') {
+    if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
+    let body;
+    try { body = await readBody(req); } catch { return json(res, 400, { error: 'invalid JSON' }); }
+    const err = board.move(body ?? {});
+    if (err) return json(res, 400, { error: err });
+    for (const p of boardPages) p.write(boardEvent());
+    return json(res, 200, { ok: true, pages: boardPages.size });
   }
   if (url.pathname === '/tools') return json(res, 200, TOOLS);
   if (url.pathname === '/cmd') {

@@ -1,0 +1,96 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Tier board</title>
+<style>
+  /* --tile: one square card. Sized so six tiers and the pool fit one 16:9 screen. */
+  :root { --tile: min(8.6vh, 6.6vw); --gap: calc(var(--tile) * .08); }
+  body { margin: 0; padding: 2vh 2vw; background: #1a1a1f; font: 600 14px system-ui, sans-serif; overflow: hidden; }
+  .row { display: flex; min-height: calc(var(--tile) + 2 * var(--gap)); background: #26262d; border-bottom: 3px solid #101014; transition: background .2s; }
+  .row.over { background: #3a3a48; }
+  .label { width: var(--tile); display: grid; place-items: center; font-size: calc(var(--tile) * .45); color: #1a1a1f; flex: none; margin-right: var(--gap); }
+  .slots { flex: 1; }
+  #pool { margin-top: 2vh; }
+  .card { position: fixed; left: 0; top: 0; width: var(--tile); height: var(--tile); box-sizing: border-box; border-radius: 8px;
+          display: grid; place-items: center; overflow: hidden; text-align: center; color: #15151a; line-height: 1.1;
+          font-size: calc(var(--tile) * .15); padding: 3px; overflow-wrap: anywhere;
+          transition: transform .38s cubic-bezier(.3, 1.4, .5, 1), box-shadow .2s; }
+  .card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; }
+  .card.held { z-index: 2; box-shadow: 0 12px 28px #000c; }
+  .card.held > * { animation: wobble .22s ease-in-out infinite alternate; }
+  @keyframes wobble { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
+</style>
+<div id="rows"></div>
+<div id="pool"></div>
+<script>
+  const COLORS = { S: '#ff7f7f', A: '#ffbf7f', B: '#ffdf7f', C: '#ffff7f', D: '#bfff7f', F: '#7fff7f' };
+  const SEGMENT = { frontier: '#b9d6ff', china: '#ffc9c9', cheap: '#c9f2d0', makers: '#e4ccff' };
+  const rows = {}, tiles = {};
+  let state;
+
+  for (const [tier, color] of Object.entries(COLORS)) {
+    const row = rows[tier] = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = '<div class="label"></div><div class="slots"></div>';
+    row.firstChild.textContent = tier;
+    row.firstChild.style.background = color;
+    document.getElementById('rows').append(row);
+  }
+
+  function tile(card) {
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.style.background = SEGMENT[card.segment] || '#ddd';
+    const name = document.createElement('span');
+    name.textContent = card.name;
+    el.append(name);
+    // the logo covers the name; without an image file the name stays
+    const img = new Image();
+    img.alt = card.name;
+    img.onload = () => el.append(img);
+    img.src = card.logo;
+    document.body.append(el);
+    return el;
+  }
+
+  // Cards are positioned over the rows, so moving one is a single animated transform.
+  function draw() {
+    if (!state) return;
+    const size = state.cards.length && (tiles[state.cards[0].id] ??= tile(state.cards[0])).offsetWidth;
+    const step = size * 1.08;
+    const poolBox = document.getElementById('pool').getBoundingClientRect();
+    const perRow = Math.max(1, Math.floor(poolBox.width / step));
+    document.getElementById('pool').style.height = `${Math.ceil(state.cards.length / perRow) * step}px`;
+    for (const row of Object.values(rows)) row.classList.remove('over');
+
+    state.cards.forEach((card, i) => {
+      const el = tiles[card.id] ??= tile(card);
+      const tier = Object.keys(state.tiers).find(t => state.tiers[t].includes(card.id));
+      let x, y;
+      if (tier) {
+        const box = rows[tier].lastChild.getBoundingClientRect();
+        const n = state.tiers[tier].indexOf(card.id);
+        x = box.left + n * step; y = box.top + (box.height - size) / 2;
+      } else {   // every card keeps its own place in the pool
+        x = poolBox.left + (i % perRow) * step; y = poolBox.top + Math.floor(i / perRow) * step;
+      }
+      const held = state.held === card.id;
+      let scale = 1;
+      if (held) {
+        scale = 1.35;
+        if (state.over) {
+          const box = rows[state.over].lastChild.getBoundingClientRect();
+          // a bit of chance, so hovering the same tier twice still moves
+          x = box.left + step * (state.tiers[state.over].length + Math.random() * 3);
+          y = box.top + (Math.random() - .5) * size * .6;
+          rows[state.over].classList.add('over');
+        } else y -= size * .6;
+      }
+      if (held) y = Math.max(y, size * .2);   // stays on screen over the S row
+      el.classList.toggle('held', held);
+      el.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+    });
+  }
+
+  new EventSource('/board-events').onmessage = e => { state = JSON.parse(e.data); draw(); };
+  addEventListener('resize', draw);
+</script>
