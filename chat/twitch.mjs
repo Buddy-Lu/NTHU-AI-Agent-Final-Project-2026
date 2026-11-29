@@ -3,6 +3,7 @@
 //   node chat/twitch.mjs <channel>     show the channel's chat on the overlay (avatar server running)
 import { pathToFileURL } from 'node:url';
 import { postChat } from './chat.mjs';
+import { createGuard, createGate } from '../agent/guard.mjs';
 
 const URL_TWITCH = 'wss://irc-ws.chat.twitch.tv:443';
 
@@ -74,10 +75,12 @@ export function connectTwitch(channel, onMessage, { Socket = WebSocket, retryMs 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const channel = channelName(process.argv[2]);
   if (!channel) { console.error('usage: node chat/twitch.mjs <channel>'); process.exit(1); }
-  const { joined } = connectTwitch(channel, m => {
+  const check = createGuard();
+  const gate = createGate(m => check(`${m.user}: ${m.text}`), async m => {
     console.log(`  [twitch] ${m.user}: ${m.text}`);
-    postChat(m).catch(e => console.error(`  [twitch] overlay: ${e.message}`));
+    await postChat(m).catch(e => console.error(`  [twitch] overlay: ${e.message}`));
   });
+  const { joined } = connectTwitch(channel, gate);
   await joined;
   console.log(`joined #${channel} (read-only). Ctrl+C to stop.`);
 }
