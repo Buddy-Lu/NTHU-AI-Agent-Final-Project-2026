@@ -66,12 +66,20 @@ Output format, strictly:
 
 const TAG = /\[([a-z_]+)\]/g;
 
-// One output line -> { text, style, laugh, pause, cmds, effects, dropped }. laugh: the line has !laugh (she laughs after it).
-// pause: the line is "...", a beat of silence.
+// !grab, !hover S, !place: her moves on the tier board
+const BOARD = /!(grab|place)\b|!hover\b(?:[\s(]+([SABCDF])\b\)?)?/g;
+
+// Added to the director's note when a card is up. She never names the card: the director has armed it.
+export const boardNote = tier => `The tier board is on screen with this card on it. Move it with tags inside your lines: !grab on the line where you pick it up, !hover with a tier letter (!hover S, !hover F) as you wave it around, two to four times, and !place exactly once, on the line where you drop it into ${tier} tier. The tags are silent.`;
+
+// One output line -> { text, style, laugh, pause, cmds, board, effects, dropped }. laugh: the line has !laugh (she laughs after it).
+// pause: the line is "...", a beat of silence. board: the line's tier board moves, in order.
 // prevEffects: effects on from the last line. prevStyle: the delivery carried over when a line has none.
 export function parseLine(line, prevEffects = new Set(), prevStyle = '') {
   const tags = [...line.matchAll(TAG)].map(m => m[1]);
-  let rest = line.replace(TAG, '').replace(/\s+/g, ' ').trim();
+  const board = [...line.matchAll(BOARD)].flatMap(([, word, tier]) => word ? [{ action: word }] : tier ? [{ action: 'hover', tier }] : []);
+  let rest = line.replace(TAG, '').replace(BOARD, '').replace(/\s+/g, ' ').replace(/ ([,.!?])(?=\s|$)/g, '$1').trim();
+  if (/^[,.!?]$/.test(rest)) rest = '';   // only the punctuation after a tag was left
   // a written laugh ("Hah, ...", "Hahaha!") becomes the real laugh clip instead of the TTS reading it
   const written = rest.match(/^(\([^)]*\)\s*)?((?:(?:h[ae]+){2,}h?|h[ae]+h|pf+t)\b[\s,.!]*)+/i);
   if (written) rest = ((written[1] || '') + rest.slice(written[0].length)).trim();
@@ -91,7 +99,7 @@ export function parseLine(line, prevEffects = new Set(), prevStyle = '') {
   }
   for (const e of effects) if (!prevEffects.has(e)) cmds.push({ tool: 'avatar_effect', args: { effect: e, on: true } });
   for (const e of prevEffects) if (!effects.has(e)) cmds.push({ tool: 'avatar_effect', args: { effect: e, on: false } });
-  return { text, style, laugh, pause, cmds, effects, dropped };
+  return { text, style, laugh, pause, cmds, board, effects, dropped };
 }
 
 // Holds one emotion per turn: after the first line, the face may switch to a different emotion once; later switches
@@ -148,7 +156,9 @@ async function say(body, record) {
 // history: pass the same array every turn so she remembers what she said; this turn is appended to it.
 // record: an array that collects every clip (see say()), for tests/show.mjs --record.
 // guard: the bigotry filter. A blocked line is not spoken or subtitled.
-export async function talk(prompt, { dry = false, history = [], record, guard = guardLine } = {}) {
+// card: { id, tier } puts that card in her hands for this turn; it ends up in that tier even if she forgets !place.
+export async function talk(prompt, { dry = false, history = [], record, guard = guardLine, card } = {}) {
+  if (card) prompt = `${prompt}\n${boardNote(card.tier)}`;
   const stream = client.messages.stream({
     model: 'claude-haiku-5-5',
     max_tokens: 4096,
@@ -163,7 +173,14 @@ export async function talk(prompt, { dry = false, history = [], record, guard = 
   const turn = { lines: 0, style: '', base: '', mood: '', swung: false, laughed: false };
   // ok: the guard's verdict on the line this clip belongs to. It is asked for as soon as the line is written,
   // so the check runs while earlier clips are synthesized.
-  const post = (body, ok = true) => { sent = sent.then(async () => { if (await ok && !dry) await say(body, record); }); };
+  // The board still moves when a line is blocked.
+  const post = (body, ok = true) => { sent = sent.then(async () => {
+    const out = await ok ? body : body.board && { text: '', board: body.board };
+    if (out && !dry) await say(out, record);
+  }); };
+  // board moves travel with the clips, so they happen when she is heard to make them
+  let placed = false;
+  if (card) post({ text: '', board: [{ action: 'arm', card: card.id, tier: card.tier }] });
   const spoken = [];
   let lastOk = true;
   const emit = raw => {
@@ -179,10 +196,18 @@ export async function talk(prompt, { dry = false, history = [], record, guard = 
       spoken.push(p.text);
       ok.then(v => { if (!v) console.log(`  [guard] blocked: ${p.text}`); });
     }
+    // nothing moves after the card is placed
+    const moves = [];
+    for (const m of card ? p.board : []) if (!placed) { moves.push(m); placed = m.action === 'place'; }
+    const board = moves.length ? moves : undefined;
+    if (board && !p.text && !p.cmds.length) {
+      console.log(`  board: ${moves.map(m => Object.values(m).join(' ')).join(', ')}`);
+      post({ text: '', board });
+    }
     if (p.text || p.cmds.length) {
-      const acts = p.cmds.map(c => `${c.tool}(${Object.values(c.args).join(',')})`).join(' ') + (p.dropped.length ? `  dropped: ${p.dropped}` : '');
+      const acts = [...p.cmds.map(c => `${c.tool}(${Object.values(c.args).join(',')})`), ...moves.map(m => `!${Object.values(m).join(' ')}`)].join(' ') + (p.dropped.length ? `  dropped: ${p.dropped}` : '');
       console.log(`(${p.style}) ${p.text}${acts ? `\n  ${acts}` : ''}`);
-      chunks(p.text).forEach((text, i) => post({ text, style: p.style, cmds: i ? [] : p.cmds, pause_ms: i ? 0 : pause }, ok));
+      chunks(p.text).forEach((text, i) => post({ text, style: p.style, cmds: i ? [] : p.cmds, board: i ? undefined : board, pause_ms: i ? 0 : pause }, ok));
       pause = PAUSE.line;
     }
     if (p.text) lastOk = ok;
@@ -203,6 +228,10 @@ export async function talk(prompt, { dry = false, history = [], record, guard = 
     for (let i; (i = buf.indexOf('\n')) >= 0; buf = buf.slice(i + 1)) emit(buf.slice(0, i));
   }
   emit(buf);
+  if (card && !placed) {
+    console.log('  [board] no !place in this turn, placing the card');
+    post({ text: '', board: [{ action: 'place' }] });
+  }
   const msg = await stream.finalMessage();
   if (msg.stop_reason === 'refusal') console.error('voice: refused', msg.stop_details);
   else history.push({ role: 'user', content: prompt }, { role: 'assistant', content: msg.content });

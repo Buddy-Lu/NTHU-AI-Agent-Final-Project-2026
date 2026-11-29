@@ -46,6 +46,19 @@ assert.equal(parseLine('Hello there.').laugh, false);
 assert.equal(parseLine('He said it would fly.').laugh, false);
 assert.equal(parseLine('Ha. Funny.').laugh, false);
 
+// tier board tags are moves, never speech
+const bt = parseLine('[smug] Look at this thing. !grab !hover S Not a chance. !hover(F)');
+assert.deepEqual(bt.board, [{ action: 'grab' }, { action: 'hover', tier: 'S' }, { action: 'hover', tier: 'F' }]);
+assert.equal(bt.text, 'Look at this thing. Not a chance.');
+const only = parseLine('!place.');
+assert.deepEqual(only.board, [{ action: 'place' }]);
+assert.equal(only.text, '');
+assert.equal(parseLine('Into the bin !place, trash.').text, 'Into the bin, trash.');
+// a hover with no tier is not a move, and is still not read out
+assert.deepEqual(parseLine('Hmm. !hover').board, []);
+assert.equal(parseLine('Hmm. !hover').text, 'Hmm.');
+assert.ok(parseLine('...').pause);
+
 // one mood per turn: the first change is allowed, later ones are dropped
 const t = { lines: 0, style: '', mood: '', swung: false };
 const run = l => steady(parseLine(l, new Set(), t.style), t);
