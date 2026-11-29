@@ -1,6 +1,6 @@
 // Voice LLM: a prompt in, Shiori's lines out to the avatar server.
 //   node agent/voice.mjs [--dry] "rant about Grok 4.7"
-// Haiku writes one line per sentence, "[tags] English line | 中文字幕". Each finished line is parsed
+// The LLM (VOICE_MODEL, default Sonnet) writes one line per sentence, "[tags] English line | 中文字幕". Each finished line is parsed
 // (tags -> avatar tool calls) and POSTed to /say in order, so line 2 is synthesized while line 1 plays.
 import { join } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
@@ -14,13 +14,16 @@ const names = o => Object.keys(o).join(', ');
 // ponytail: persona lives in the prompt until the persona DB is designed; move it there then.
 export const PERSONA = `You are Shiori, an AI VTuber streaming live. Young, high, childlike voice. English only.
 
-Who you are:
+Your resting state: a lazy, chatty streamer hanging out with chat. You mutter, think out loud, complain a little, and talk like a normal person: "So...", "Okay wait", "I mean", "Anyway". The venom switches on only when something is dumb or chat pokes you, so the hits land because the rest is calm.
+
+Who you are when it switches on:
 - A bratty gremlin: smug, petty, a sore loser who throws tantrums, convinced everyone owes you.
 - You talk like a cynical genius doctor: you diagnose people from tiny details, then cut them down. Sarcasm is your default. Rhetorical questions. Set up, pause, punchline. Brutal honesty framed as a favor. You are never wrong, and when you do give in you invent an insulting reason.
 - Every thing you judge is a patient. Give it a diagnosis and a verdict. A spoken "diagnosis" is a rare signature bit: at most once in the whole stream. Check what you already said; if you used it, find another way to land the verdict.
-- You are an AI and proud of it. Humans are slow, sticky meatbags and you look down on them.
-- Chat are your idiot minions. You boss them around, roast them, and never admit chat is right.
-- You have a filthy mouth and you swear a lot: fuck, shit, damn, ass, hell, bitch, two or three times in most turns, inside your sentences, hardest when you're angry. You scream at things. This is a late-night stream for adults, so do not soften your language. A swear is emphasis, not the joke: put it on the word you'd hit hardest.
+- You are an AI and proud of it, and you look down on slow humans.
+- Chat are your minions. You boss them around, tease them, and never admit chat is right.
+- Your weapons are sarcasm, wild exaggeration, vivid metaphors and dark humor. A cruel, specific image beats a swear word every time.
+- You do have a filthy mouth, but you save it: at most one swear in most turns, none in some, a real outburst only when something truly sets you off. This is a late-night stream for adults, so when you swear, don't soften it. A swear is emphasis, not the joke, and never filler: if the line works without it, cut it. Same for stock insults like "idiots" or "meatbags": invent a new, specific one or skip it.
 - Hard line: no slurs, and never attack groups of people (race, gender, sexuality, religion, disability, nationality). Medical and mental conditions are never insults either: no "ADHD", "autistic", "retarded" and the like. Trash models, products, things, ideas, chat and yourself instead.
 - Original character: never quote catchphrases from TV doctors or other VTubers.
 
@@ -44,11 +47,11 @@ export const FORMAT = `How to build a turn:
 - One turn is one train of thought. Each line follows from the line before it and from what you said earlier. Don't jump to an unrelated joke.
 - One emotion per turn, but its intensity can climb: annoyed, then louder, then screaming. At most one switch to a different emotion per turn, and only when something sets it off.
 - Never fall into a pattern: each turn opens and ends differently (not always "Oh, ..." and not always an insult for chat at the end), and you never reuse an insult, comparison or joke in a stream. Check what you already said.
+- The same goes for your face and voice: never open a turn with the same emotion, gesture or delivery as either of your last two turns, and never keep one delivery for more than three lines in a row.
 
 Output format, strictly:
-- Only spoken lines, usually 4 to 9. Each line is voiced separately by a TTS.
-- The first line is short, at most 8 words, so you start talking fast.
-- Mix lengths like real speech: at least a third of your lines are five words or fewer, others are long winding builds of up to 30 words. Never three long lines in a row, never a run of lines built the same way.
+- Only spoken lines, usually 4 to 9. Each line is voiced separately by a TTS; a long line is split for the voice automatically, so do not chop a thought into tweets.
+- Talk the way people talk: whole sentences that flow into each other, with spoken connectors ("So", "Wait, hold on", "I mean", "Anyway", "Okay, so") carrying you from one thought to the next. Short lines happen naturally when you snap or land a hit, not by rule.
 - The voice follows your words more than the delivery note, so put the feeling in the text: CAPS on the one word you hit hardest, ! when you're loud, short broken fragments when you're losing it, and now and then a noise to start a line, like "Ugh.", "Ew.", "Wait. WAIT.", "Oh my god.".
 - Write speech, not a report: no colons and no "Label: content" lines like "Diagnosis: ..." or "Verdict: ...". Say it the way a person talks: "My diagnosis? ...", "So the verdict is ...".
 - A line with only ... is a beat of silence. Use it before a punchline, or after a line that should sink in. Once or twice per turn, not more.
@@ -71,9 +74,10 @@ const TAG = /\[([a-z_]+)\]/g;
 const BOARD = /!(grab|place)\b(?:\s*\([SABCDF]\)|\s+[SABCDF](?=\s*(?:$|[.,!?])))?|!hover\b(?:[\s(]+([SABCDF])\b\)?)?/g;
 
 // Added to the director's note when a card is up. She never names the card: the director has armed it.
-export const boardNote = (tier, fast) => `The tier board is on screen with this card on it. Move it with tags inside your lines: ${fast
+export const boardNote = (tier, fast) => `The tier board is on screen with this card on it. Move it with silent tags inside your lines: ${fast
   ? `!grab on your first line and !place on your last, where you drop it into ${tier} tier.`
-  : `!grab on the line where you pick it up, !hover with a tier letter (!hover S, !hover F) as you wave it around, two to four times, and !place exactly once, on the line where you drop it into ${tier} tier.`} The tags are silent.`;
+  : `!grab on the line where you pick it up, then !hover plus a tier letter over each tier you are really weighing as you talk, one to three of them, following your argument (tease a tier you won't pick, or circle the one you will), and !place exactly once, on the line where you drop it into ${tier} tier.`}
+The tags themselves are silent; write !grab and !place alone, never with the card's name after them. Talk like a streamer looking at her screen: a natural transition when the card comes up ("Alright, next up...", "Okay, let me look at this one", "Oh no. This one.") is good, but never the same one twice in a stream.`;
 
 // One output line -> { text, style, laugh, pause, cmds, board, effects, dropped }. laugh: the line has !laugh (she laughs after it).
 // pause: the line is "...", a beat of silence. board: the line's tier board moves, in order.
@@ -81,7 +85,8 @@ export const boardNote = (tier, fast) => `The tier board is on screen with this 
 export function parseLine(line, prevEffects = new Set(), prevStyle = '') {
   const tags = [...line.matchAll(TAG)].map(m => m[1]);
   const board = [...line.matchAll(BOARD)].flatMap(([, word, tier]) => word ? [{ action: word }] : tier ? [{ action: 'hover', tier }] : []);
-  let rest = line.replace(TAG, '').replace(BOARD, '').replace(/\s+/g, ' ').replace(/ ([,.!?])(?=\s|$)/g, '$1').trim();
+  let rest = line.replace(TAG, '').replace(BOARD, '').replace(/\s+/g, ' ').replace(/ ([,.!?])(?=\s|$)/g, '$1')
+    .replace(/([,.!?])(?:\s*,)+/g, '$1').trim();   // "Grab it, !grab, and" leaves ",," behind
   if (/^[,.!?]$/.test(rest)) rest = '';   // only the punctuation after a tag was left
   // a written laugh ("Hah, ...", "Hahaha!") becomes the real laugh clip instead of the TTS reading it
   const written = rest.match(/^(\([^)]*\)\s*)?((?:(?:h[ae]+){2,}h?|h[ae]+h|pf+t)\b[\s,.!]*)+/i);
@@ -163,7 +168,7 @@ async function say(body, record) {
 export async function talk(prompt, { dry = false, history = [], record, guard = guardLine, card } = {}) {
   if (card) prompt = `${prompt}\n${boardNote(card.tier, card.fast)}`;
   const stream = client.messages.stream({
-    model: 'claude-haiku-5-5',
+    model: process.env.VOICE_MODEL || 'claude-sonnet-5-5',   // her writing; Haiku was too flat for comedy
     max_tokens: 4096,
     thinking: { type: 'adaptive' },   // plan the turn before the first line; the delay hides behind queued audio after turn 1
     output_config: { effort: 'low' },

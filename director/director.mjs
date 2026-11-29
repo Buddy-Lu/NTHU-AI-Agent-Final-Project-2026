@@ -17,7 +17,7 @@ export const PAUSE_MS = 5000;   // how long chat gets after she places a card
 
 // the most spoken lines each kind of turn may use; the voice prompt's usual 4 to 9 would make the show far too long
 export const LINES = { opening: 4, rant: 5, reaction: 4, story: 6, tangent: 3, fast: 2, board: 8, ending: 3 };
-const limit = kind => `Keep this turn short, whatever your usual length: at most ${LINES[kind]} lines, none longer than 18 words.`;
+const limit = kind => `Keep this turn short, whatever your usual length: at most ${LINES[kind]} lines.`;
 
 const wait = ms => new Promise(done => setTimeout(done, ms));
 const lines = (...parts) => parts.filter(Boolean).join('\n');
@@ -34,8 +34,10 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
   };
 
   await turn('opening', lines(
-    `Open the stream. Tonight you rank ${cards.length} AI models from S to F on a tier board, and chat is going to be wrong about all of it.`,
-    'Talk your way in; do not rank anything yet.', limit('opening')));
+    'Open the stream, in this order: greet chat as they come in; explain tonight\'s game, a tier list where you rank',
+    `${cards.length} AI models on a board from S (the best) down to F (garbage), you judge and chat complains;`,
+    'ask chat if they are ready (and do not wait for an answer); then one jab and pull up the board.',
+    'Do not rank anything yet.', limit('opening')));
 
   let segment, tangent;
   for (const card of cards) {
@@ -61,7 +63,7 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
       tangent && 'You just wandered off topic. Drag yourself back to the tier list first.',
       entering,
       `Next card: ${card.name}. Rant about it (your angle: ${card.angle}) and put it in ${card.first_tier} tier.`,
-      `Facts about it (react to one, do not recite them): ${card.facts.join('; ')}.`,
+      `Facts about it (react to one, do not recite them; never read out a date, and say a number only when it is the joke): ${card.facts.join('; ')}.`,
       jokeNote(pickJokes(persona, card.tags)),
       limit('rant'));
     log(`\n--- ${card.name}: rant`);
@@ -93,10 +95,12 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
     if (tangent) await turn(`${card.name}: tangent`, lines(chatNote(bait), limit('tangent')));
   }
 
-  const board = TIERS.map(t => `${t}: ${cards.filter(c => c.final_tier === t).map(c => c.name).join(', ') || 'nothing'}`);
+  // empty tiers are left out: reading "C tier, nothing" six times is dead air
+  const board = TIERS.map(t => [t, cards.filter(c => c.final_tier === t).map(c => c.name)])
+    .filter(([, names]) => names.length).map(([t, names]) => `${t}: ${names.join(', ')}`);
   await turn('final board', lines(
     tangent && 'You just wandered off topic. Drag yourself back to the tier list first.',
-    'Every card is placed. Read out the final board from S down to F, with a short jab where you feel like it. Name only these cards, in these tiers:',
+    'Every card is placed. Read out the final board from the top tier down, with a short jab where you feel like it. Name only these cards, in these tiers. Tiers not listed here are empty: never mention them or that they are empty.',
     ...board, limit('board')));
   await turn('ending', lines('The tier list is done. Wrap up the stream: talk your way out and say goodbye to your minions your way.', limit('ending')));
   await gate();

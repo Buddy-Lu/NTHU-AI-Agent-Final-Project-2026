@@ -55,6 +55,7 @@ assert.deepEqual(only.board, [{ action: 'place' }]);
 assert.equal(only.text, '');
 assert.equal(parseLine('Into the bin !place, trash.').text, 'Into the bin, trash.');
 // "!place A": the stray tier letter is not read out (seen live), a real word after a tag is
+assert.equal(parseLine('Ugh, !grab, and look at it.').text, 'Ugh, and look at it.');   // no ",," left by a tag
 for (const line of ['Sit down. !place A', 'Sit down. !place(A)', 'Sit down. !place A !hover S']) assert.equal(parseLine(line).text, 'Sit down.', line);
 assert.equal(parseLine('!grab A card nobody wants.').text, 'A card nobody wants.');
 assert.equal(parseLine('Fine. !place A trash fire.').text, 'Fine. A trash fire.');
