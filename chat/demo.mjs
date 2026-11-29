@@ -1,11 +1,16 @@
 // Chat test run: for each sample card she rants, the bots chat, then she answers.
-//   node chat/demo.mjs [--dry] [card id ...]     --dry: no avatar server needed (still calls the LLM)
+//   node chat/demo.mjs [--dry] [--twitch <channel>] [card id ...]
+//     --dry: no avatar server needed (still calls the LLM)     --twitch: also answer that channel's chat
 import { readFileSync } from 'node:fs';
 import { talk } from '../agent/voice.mjs';
-import { runCues, chatNote, checkCues } from './chat.mjs';
+import { runCues, chatNote, checkCues, postChat } from './chat.mjs';
+import { connectTwitch, createInbox, channelName } from './twitch.mjs';
 import { loadPersona, checkPersona, pickStory, pickJokes, storyNote, jokeNote } from '../persona/persona.mjs';
 
 const args = process.argv.slice(2);
+const flag = args.indexOf('--twitch');
+const channel = flag < 0 ? null : channelName(args.splice(flag, 2)[1]);
+if (flag >= 0 && !channel) { console.error('--twitch needs a channel name'); process.exit(1); }
 const dry = args.includes('--dry');
 const only = args.filter(a => a !== '--dry');
 const { cards, cues } = JSON.parse(readFileSync(new URL('./sample.json', import.meta.url), 'utf8'));
@@ -17,6 +22,18 @@ if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 const show = m => console.log(`  [chat] ${m.user} (${m.role}): ${m.text}`);
 const opts = dry ? { post: async m => show(m), sleep: async () => {} } : {};
 
+// real viewers: shown on the overlay as they arrive, answered in the next pause
+const inbox = createInbox();
+const twitch = channel && connectTwitch(channel, m => {
+  inbox.add(m);
+  if (dry) return console.log(`  [twitch] ${m.user}: ${m.text}`);
+  postChat(m).catch(e => console.error(`  [twitch] overlay: ${e.message}`));
+});
+if (twitch) {
+  const ok = await Promise.race([twitch.joined.then(() => true), new Promise(r => setTimeout(r, 10000, false).unref())]);
+  console.log(ok ? `joined Twitch #${channel} (read-only)` : `could not join #${channel} yet; going on with the bots`);
+}
+
 const history = [];
 for (const card of cards.filter(c => !only.length || only.includes(c.id))) {
   console.log(`\n### ${card.name}`);
@@ -25,7 +42,8 @@ for (const card of cards.filter(c => !only.length || only.includes(c.id))) {
       jokeNote(pickJokes(persona, card.tags))].filter(Boolean).join('\n'), { dry, history }),
     runCues(cues, card.id, 'rant', opts),
   ]);
-  const batch = [...rant, ...await runCues(cues, card.id, 'pause', opts)];
+  const cued = await runCues(cues, card.id, 'pause', opts);
+  const batch = [...rant, ...cued, ...inbox.take()];
   const move = card.final_tier === card.first_tier ? `The card stays in ${card.first_tier}.`
     : `Give in angrily and move it to ${card.final_tier} tier, inventing an insulting reason.`;
   // quiet chat: tell one of her stories instead of answering
@@ -33,3 +51,4 @@ for (const card of cards.filter(c => !only.length || only.includes(c.id))) {
   if (story) console.log(`  [story] ${story.title}`);
   await talk(`${story ? storyNote(story) : chatNote(batch)}\n${move}`, { dry, history });
 }
+if (twitch) twitch.close();
