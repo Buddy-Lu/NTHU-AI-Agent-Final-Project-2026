@@ -8,6 +8,8 @@
 //                    "pause_ms": silence on the page before this clip starts (after the previous one ends).
 //                    "board": tier board moves (see /board) to make while this clip plays.
 //   POST /clip-started -> {"cue": "..."}: the avatar page says a clip with board moves began; the moves run once
+//   POST /clip-ended {"n": 3}: the avatar page says it is done with the n-th /say message
+//   GET  /idle    -> {idle, pages}: answers once every /say message has played, or after 20 s
 //   GET  /audio/:id -> the synthesized clip
 //   GET  /events  -> Server-Sent Events stream the avatar page listens on
 //   POST /chat    -> {"user": "...", "text": "..."}: show one chat message on the overlay (chat.html)
@@ -32,6 +34,8 @@ const boardEvent = () => `data: ${JSON.stringify(board.state())}\n\n`;
 const boardChanged = () => { for (const p of boardPages) p.write(boardEvent()); };
 const cues = new Map();   // cue -> { moves, ms }, waiting for their clip to start
 let nextCue = 1;
+let sent = 0, ended = 0;   // /say messages pushed to the page, and the last one it finished playing
+const idleWaiters = new Set();
 
 const clips = new Map();   // id -> { body, type, ms }, dropped after 2 min
 let nextId = 1;
@@ -106,6 +110,28 @@ createServer(async (req, res) => {
     if (due) playMoves(board, due.moves, due.ms, boardChanged);   // the first move happens before the reply
     return json(res, 200, { ok: true, moves: due?.moves.length ?? 0 });
   }
+  if (url.pathname === '/clip-ended') {
+    if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
+    let body;
+    try { body = await readBody(req); } catch { return json(res, 400, { error: 'invalid JSON' }); }
+    if (!Number.isInteger(body?.n) || body.n > sent) return json(res, 400, { error: 'n must be the number of a sent message' });
+    ended = Math.max(ended, body.n);
+    if (ended >= sent) for (const answer of idleWaiters) answer();
+    return json(res, 200, { ok: true });
+  }
+  if (url.pathname === '/idle') {
+    const answer = () => {
+      clearTimeout(timer);
+      idleWaiters.delete(answer);
+      json(res, 200, { idle: ended >= sent, pages: pages.size });
+    };
+    let timer;
+    if (ended >= sent || !pages.size) return answer();
+    idleWaiters.add(answer);
+    timer = setTimeout(answer, 20_000);
+    req.on('close', () => { clearTimeout(timer); idleWaiters.delete(answer); });
+    return;
+  }
   if (url.pathname === '/tools') return json(res, 200, TOOLS);
   if (url.pathname === '/cmd') {
     if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
@@ -149,7 +175,7 @@ createServer(async (req, res) => {
       cues.set(cue, { moves, ms });
       setTimeout(() => cues.delete(cue), 600_000);
     }
-    push({ say: { id, text, cmds, ms, flush, pause_ms, cue } });
+    push({ say: { id, text, cmds, ms, flush, pause_ms, cue, n: ++sent } });
     return json(res, 200, { ok: true, id, ms, engine: engineName(), pages: pages.size });
   }
   if (url.pathname.startsWith('/audio/')) {

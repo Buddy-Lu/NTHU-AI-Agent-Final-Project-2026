@@ -54,6 +54,10 @@ const only = parseLine('!place.');
 assert.deepEqual(only.board, [{ action: 'place' }]);
 assert.equal(only.text, '');
 assert.equal(parseLine('Into the bin !place, trash.').text, 'Into the bin, trash.');
+// "!place A": the stray tier letter is not read out (seen live), a real word after a tag is
+for (const line of ['Sit down. !place A', 'Sit down. !place(A)', 'Sit down. !place A !hover S']) assert.equal(parseLine(line).text, 'Sit down.', line);
+assert.equal(parseLine('!grab A card nobody wants.').text, 'A card nobody wants.');
+assert.equal(parseLine('Fine. !place A trash fire.').text, 'Fine. A trash fire.');
 // a hover with no tier is not a move, and is still not read out
 assert.deepEqual(parseLine('Hmm. !hover').board, []);
 assert.equal(parseLine('Hmm. !hover').text, 'Hmm.');

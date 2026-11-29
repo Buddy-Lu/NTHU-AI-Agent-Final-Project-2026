@@ -137,7 +137,7 @@ const sub = document.getElementById('sub');
 let chain = Promise.resolve(), gen = 0, playing = null, subTimer = 0;
 addEventListener('pointerdown', () => ctx.resume());   // normal browsers need a click once; OBS does not
 
-function say({ id, text, cmds = [], flush, pause_ms = 0, cue }) {
+function say({ id, text, cmds = [], flush, pause_ms = 0, cue, n }) {
   if (flush) { gen++; playing?.stop(); chain = Promise.resolve(); }
   const g = gen;
   const audio = id ? fetch(`/audio/${id}`).then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)) : null;   // fetch now, play in turn
@@ -155,7 +155,9 @@ function say({ id, text, cmds = [], flush, pause_ms = 0, cue }) {
     });
     playing = null;
     subTimer = setTimeout(() => { sub.textContent = ''; }, 1500);
-  });
+  }).catch(e => console.warn('avatar: say', e))   // one bad clip must not stop the ones after it
+    // the director waits for this before her next turn
+    .finally(() => fetch('/clip-ended', { method: 'POST', body: JSON.stringify({ n }) }).catch(() => {}));
 }
 let speechMouth = 0;
 function updateSpeechMouth() {
