@@ -27,7 +27,7 @@ html.embedded,html.embedded body{width:100%;height:100%;overflow:hidden}html.emb
 <script src="https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/cubism4.min.js"></script>
 </head>
 <body>
-<div id="stage"><div id="sub"></div><div id="credit">Live2D model: Alexia by Kyoki Studio (@IamKyoki)</div></div>
+<div id="stage"><div id="playback-status" role="status" style="position:absolute;left:12px;top:12px;right:12px;z-index:2;font:13px/1.6 system-ui,sans-serif;color:#344765;background:#fffffff0;padding:8px;border-radius:6px;pointer-events:none" hidden></div><div id="sub"></div><div id="credit">Live2D model: Alexia by Kyoki Studio (@IamKyoki)</div></div>
 <div id="panel"></div>
 <script type="module">
 import { EMOTIONS, EMOTION_GROUPS, EFFECTS, EFFECT_ON, GESTURES, OUTFITS, POSES, LOOK, validate } from './catalog.mjs';
@@ -148,17 +148,34 @@ const ctx = new AudioContext();
 const analyser = Object.assign(ctx.createAnalyser(), { fftSize: 1024 });
 const outputGain = ctx.createGain();
 analyser.connect(outputGain);outputGain.connect(ctx.destination);
-const audioState = () => tellParent({ type: 'shiori:audio', ready: true, enabled: ctx.state === 'running' && outputGain.gain.value > 0 });
+let playbackRole = { id: null, active: false, pending: false };
+const audioState = () => {
+  tellParent({ type: 'shiori:audio', ready: !!playbackRole.id, active: playbackRole.active, pending: playbackRole.pending,
+    enabled: playbackRole.active && ctx.state === 'running' && outputGain.gain.value > 0 });
+  const note = document.getElementById('playback-status');
+  note.hidden = embedded || playbackRole.active;
+  note.textContent = playbackRole.pending ? '等待已排入的語音播完後，在此頁播放。' : '語音由另一個頁面播放；點此頁可接手。';
+};
 ctx.onstatechange = audioState;
 window.shioriAudio = {
-  async enable() { await ctx.resume(); outputGain.gain.value = 1; audioState(); },
+  async enable() {
+    await ctx.resume(); outputGain.gain.value = 1;
+    if (!playbackRole.id) throw new Error('播放器正在連線，請稍後再試。');
+    if (!playbackRole.active && !playbackRole.pending) {
+      const response = await fetch('/playback/claim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: playbackRole.id }) });
+      const next = await response.json();
+      if (!response.ok) throw new Error(next.error || '無法切換播放頁面。');
+      playbackRole = next;
+    }
+    audioState();
+  },
   mute() { outputGain.gain.value = 0; audioState(); },
 };
 audioState();
 const level = new Float32Array(analyser.fftSize);
 const sub = document.getElementById('sub');
 let chain = Promise.resolve(), gen = 0, playing = null, subTimer = 0;
-addEventListener('pointerdown', () => window.shioriAudio.enable());   // normal browsers need a click once; OBS does not
+addEventListener('pointerdown', () => window.shioriAudio.enable().catch(error => console.warn('avatar:', error.message)));
 
 function say({ id, text, cmds = [], flush, pause_ms = 0, cue, n }) {
   if (flush) { gen++; playing?.stop(); chain = Promise.resolve(); }
@@ -192,10 +209,14 @@ function updateSpeechMouth() {
 }
 
 // ---- live commands from serve.mjs (/cmd and /say -> SSE) ----
-new EventSource('/events').onmessage = e => {
+const events = new EventSource('/events');
+events.onmessage = e => {
   const msg = JSON.parse(e.data);
-  if (msg.say) say(msg.say); else run(msg.tool, msg.args);
+  if (msg.playback) { playbackRole = msg.playback; audioState(); }
+  else if (msg.say) say(msg.say);
+  else run(msg.tool, msg.args);
 };
+events.onerror = () => { playbackRole = { id: null, active: false, pending: false }; audioState(); };
 
 // ---- manual test panel, generated from the catalog ----
 const panel = document.getElementById('panel');

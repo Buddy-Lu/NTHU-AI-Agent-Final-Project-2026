@@ -23,11 +23,13 @@ import { TOOLS, validate } from './catalog.mjs';
 import { synth, engineName, warmup } from './tts.mjs';
 import { createBoard, playMoves, ACTIONS } from './board.mjs';
 import { createControlRoutes } from '../director/control.mjs';
+import { createPlaybackHub } from './playback.mjs';
 
 const root = import.meta.dirname;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.moc3': 'application/octet-stream' };
 const port = process.env.PORT || 8080;
-const pages = new Set();
+const playback = createPlaybackHub({ busy: () => ended < sent });
+const pages = playback.pages;
 const chatPages = new Set();
 const boardPages = new Set();
 const board = createBoard();   // the script is read at start; restart the server after editing it
@@ -40,7 +42,7 @@ const idleWaiters = new Set();
 
 const clips = new Map();   // id -> { body, type, ms }, dropped after 2 min
 let nextId = 1;
-const push = msg => { for (const p of pages) p.write(`data: ${JSON.stringify(msg)}\n\n`); };
+const push = msg => playback.push(msg);
 
 const json = (res, code, body) => res.writeHead(code, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
 
@@ -67,9 +69,15 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     res.write(': connected\n\n');
-    pages.add(res);
-    req.on('close', () => pages.delete(res));
+    req.on('close', playback.connect(res));
     return;
+  }
+  if (url.pathname === '/playback/claim') {
+    if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
+    let body;
+    try { body = await readBody(req); } catch { return json(res, 400, { error: 'invalid JSON' }); }
+    try { return json(res, 200, playback.claim(body?.id)); }
+    catch (error) { return json(res, error.status || 400, { error: error.message }); }
   }
   if (url.pathname === '/chat-events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
@@ -119,6 +127,7 @@ const server = createServer(async (req, res) => {
     try { body = await readBody(req); } catch { return json(res, 400, { error: 'invalid JSON' }); }
     if (!Number.isInteger(body?.n) || body.n > sent) return json(res, 400, { error: 'n must be the number of a sent message' });
     ended = Math.max(ended, body.n);
+    playback.settled();
     if (ended >= sent) for (const answer of idleWaiters) answer();
     return json(res, 200, { ok: true });
   }
@@ -195,5 +204,5 @@ const server = createServer(async (req, res) => {
   } catch {
     res.writeHead(404).end('not found');
   }
-}).listen(port, '127.0.0.1', () => { console.log(`http://localhost:${port}/`); warmup(); });
+}).listen(port, '127.0.0.1', () => { console.log(`http://localhost:${server.address().port}/`); warmup(); });
 server.on('close', () => control.close());
