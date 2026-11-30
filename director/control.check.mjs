@@ -44,6 +44,38 @@ assert.equal(extendedRoom.snapshot().extend.state, 'applied');
 extendedRoom.update({ runId: start.runId, extensionDone: true });
 assert.equal(extendedRoom.snapshot().extend.state, 'completed');
 assert.throws(() => extendedRoom.extend({ runId: start.runId, segmentId: china.id }), /changed/);
+
+// Private suggestions are queued once, claimed atomically, and never become scripted dialogue.
+const privateRoom = createControlRoom();privateRoom.update(start);
+const whisper = (id, value = `operator-note-${id}`) => privateRoom.whisper({ runId: start.runId, requestId: id, text: value });
+const claim = turnId => privateRoom.takeWhispers({ runId: start.runId, turnId }).whispers;
+assert.ok(privateRoom.snapshot().canWhisper);
+whisper('one');whisper('two');
+const whisperRevision = privateRoom.snapshot().revision;
+whisper('one');assert.equal(privateRoom.snapshot().revision, whisperRevision);
+assert.throws(() => whisper('one', 'different-payload'), /already used/);
+assert.throws(() => whisper('blank', '  '), /characters/);
+assert.throws(() => whisper('long', 'x'.repeat(501)), /characters/);
+assert.throws(() => privateRoom.whisper({ runId: 'old-run', requestId: 'old', text: 'operator-note' }), /changed/);
+const firstBatch = claim(1);assert.deepEqual(firstBatch.map(w => w.id), ['one', 'two']);
+whisper('three');assert.deepEqual(claim(1), firstBatch);
+assert.equal(privateRoom.snapshot().whispers.find(w => w.id === 'three').state, 'queued', 'retry cannot consume newly arrived notes');
+assert.deepEqual(claim(2).map(w => w.id), ['three']);
+assert.throws(() => claim(1), /already passed/);
+assert.deepEqual(claim(3), []);whisper('four');assert.deepEqual(claim(3), []);
+assert.deepEqual(claim(4).map(w => w.id), ['four']);
+for (let i = 0; i < 5; i++) whisper(`queued-${i}`);
+assert.throws(() => whisper('overflow'), /At most 5/);
+privateRoom.update({ runId: start.runId, phase: 'ending', activity: 'generating' });
+assert.ok(!privateRoom.snapshot().canWhisper);
+assert.throws(() => whisper('too-late'), /last LLM turn/);
+assert.equal(claim(5).length, 5, 'notes already waiting are still included in the ending');
+privateRoom.update({ runId: start.runId, status: 'completed', activity: 'completed', segment: null, card: null });
+privateRoom.update({ ...start, runId: 'replacement-run' });
+assert.deepEqual(privateRoom.snapshot().whispers, []);
+privateRoom.whisper({ runId: 'replacement-run', requestId: 'one', text: 'operator-note' });
+privateRoom.update({ runId: 'replacement-run', status: 'error', activity: 'error', error: 'test failure' });
+assert.equal(privateRoom.snapshot().whispers[0].state, 'cancelled');
 room.update({ runId: start.runId, segment: china, card: null, segmentCompleted: 0, accelerated: false });
 assert.equal(room.snapshot().skip, null);
 assert.throws(() => room.skip({ runId: start.runId, segmentId: frontier.id }), /changed/);
@@ -61,9 +93,14 @@ assert.ok(!room.snapshot().canSkip);
 // Use real cards and board validation, but record calls instead of synthesizing character lines.
 async function exercise({ only = ['sol', 'mistral', 'qwen', 'kimi'], phase, activity = 'generating', card = 'sol',
   failGate = false, command = 'skip', skipAfterExtend = false } = {}) {
-  const room = createControlRoom(), board = createBoard(script), states = [], turns = [], cues = [], sleeps = [];
+  const room = createControlRoom(), board = createBoard(script), states = [], turns = [], cues = [], sleeps = [], chatMessages = [];
   let latest, queued, requested = false;
   const inbox = createInbox();
+  const request = s => {
+    room[command](command === 'whisper' ? { runId: 'schedule-test', requestId: 'private-note', text: 'private-marker-for-next-turn' }
+      : { runId: 'schedule-test', segmentId: s.segment.id });requested = true;
+    if (skipAfterExtend) room.skip({ runId: 'schedule-test', segmentId: s.segment.id });
+  };
   let thrown;
   try {
     await runShow(script, loadPersona(), {
@@ -71,15 +108,16 @@ async function exercise({ only = ['sol', 'mistral', 'qwen', 'kimi'], phase, acti
       onState: async s => {
         latest = s;states.push(structuredClone(s));room.update({ ...s, runId: 'schedule-test' });
         if (!requested && s.phase === phase && s.activity === activity && s.card?.id === card) {
-          room[command]({ runId: 'schedule-test', segmentId: s.segment.id });requested = true;
-          if (skipAfterExtend) room.skip({ runId: 'schedule-test', segmentId: s.segment.id });
+          request(s);
         }
       },
       getControl: async () => { const s = room.snapshot(); return { skip: s.skip, extend: s.extend }; },
+      takeWhispers: async turnId => room.takeWhispers({ runId: 'schedule-test', turnId }).whispers,
       talk: async (note, opts) => {
         assert.equal(queued, undefined, 'previous turn must finish before another talk call');
         turns.push({ phase: latest.phase, segment: latest.segment?.id, note, ...opts });
         queued = opts.card || null;
+        if (!requested && activity === 'talk' && latest.phase === phase && latest.card?.id === card) request(latest);
       },
       gate: async () => {
         if (failGate && queued !== undefined) return false;
@@ -90,10 +128,10 @@ async function exercise({ only = ['sol', 'mistral', 'qwen', 'kimi'], phase, acti
         }
         queued = undefined;
       },
-      cueOpts: { post: async () => cues.push(latest.segment.id), sleep: async () => {} },
+      cueOpts: { post: async m => { cues.push(latest.segment.id);chatMessages.push(m); }, sleep: async () => {} },
     });
   } catch (e) { thrown = e; }
-  return { states, turns, cues, sleeps, room, board, requested, thrown };
+  return { states, turns, cues, sleeps, chatMessages, room, board, requested, thrown };
 }
 const where = (board, id) => Object.entries(board.state().tiers).filter(([, ids]) => ids.includes(id)).map(([tier]) => tier);
 for (const [phase, activity] of [['rant', 'ready'], ['rant', 'generating'], ['rant', 'playback'], ['chat', 'chat'], ['reaction', 'generating']]) {
@@ -148,6 +186,19 @@ const lateExtension = await exercise({ only: ['suno'], phase: 'story', card: 'su
 assert.ifError(lateExtension.thrown);assert.equal(lateExtension.turns.filter(t => t.phase === 'extend').length, 1);
 const cancelled = await exercise({ phase: 'rant', command: 'extend', skipAfterExtend: true });
 assert.ifError(cancelled.thrown);assert.ok(!cancelled.turns.some(t => t.phase === 'extend'));
+for (const [phase, activity] of [['rant', 'talk'], ['rant', 'playback'], ['chat', 'chat']]) {
+  const whispered = await exercise({ phase, activity, command: 'whisper' });
+  assert.ifError(whispered.thrown);assert.ok(whispered.requested);
+  const recipients = whispered.turns.filter(t => t.note.includes('private-marker-for-next-turn'));
+  assert.equal(recipients.length, 1);assert.equal(recipients[0].phase, 'reaction');
+  assert.match(recipients[0].note, /may follow, ignore, or mock/);
+  assert.ok(!whispered.chatMessages.some(m => m.text.includes('private-marker-for-next-turn')));
+  assert.equal(whispered.room.snapshot().whispers[0].state, 'delivered');
+}
+const fastWhisper = await exercise({ only: ['sol'], phase: 'rant', activity: 'playback', command: 'whisper', skipAfterExtend: true });
+assert.ifError(fastWhisper.thrown);
+assert.equal(fastWhisper.turns.find(t => t.note.includes('private-marker-for-next-turn')).phase, 'fast');
+assert.deepEqual(where(fastWhisper.board, 'sol'), ['B']);
 let fakeTime = 0;
 assert.equal(await waitIdle('unused', { request: async () => ({ json: async () => ({ idle: true, pages: 0 }) }),
   sleep: async () => { fakeTime += 1000; }, now: () => fakeTime, maxMs: 1000, log: () => {} }), false,
@@ -171,6 +222,14 @@ try {
   const events = await fetch(base + '/control/events');reader = events.body.getReader();
   const first = new TextDecoder().decode((await reader.read()).value);
   assert.match(first, /transport-test/);
+  const privateRequest = { runId: 'transport-test', requestId: 'http-note', text: 'operator-metadata' };
+  assert.equal((await post('/control/whisper', privateRequest)).status, 200);
+  assert.match(new TextDecoder().decode((await reader.read()).value), /operator-metadata/);
+  assert.equal((await client.takeWhispers(1))[0].id, 'http-note');
+  assert.match(new TextDecoder().decode((await reader.read()).value), /delivered/);
+  assert.equal((await client.takeWhispers(1))[0].id, 'http-note');
+  assert.deepEqual(await client.takeWhispers(2), []);
+  assert.equal((await post('/control/whisper', { ...privateRequest, text: 'different' })).status, 409);
   assert.equal((await post('/control/extend', { runId: 'transport-test', segmentId: frontier.id })).status, 200);
   assert.match(new TextDecoder().decode((await reader.read()).value), /pending/);
   assert.equal((await client.read()).extend.segmentId, frontier.id);
@@ -191,4 +250,4 @@ try {
   await client.close();if (reader) await reader.cancel();routes.close();
   await new Promise(resolve => server.close(resolve));
 }
-console.log('control ok: state, skip/extend boundaries and cancellation, final tiers, failures, HTTP and SSE');
+console.log('control ok: skip/extend, private whisper queue and turn delivery, final tiers, failures, HTTP and SSE');

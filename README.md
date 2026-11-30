@@ -68,6 +68,8 @@ The server accepts one active Director. Old-segment commands are refused; duplic
 
 **延長本段** adds one extra LLM-generated story/reflection after that segment's cards, with no board changes. It also increases subsequent chat waits in that segment from 5 to 8 seconds. Each segment can be extended once; the next segment returns to normal pacing. An already-running chat wait or speech turn is not interrupted. If acceleration is requested before the extra turn starts, the pending extension is cancelled.
 
+**Whisper · 私下提示** queues an operator suggestion for the next LLM turn that has not started yet. Shiori may follow, ignore or mock it while keeping her persona, safety rules and scripted board targets. The raw note is never posted to chat or sent directly to TTS. The control room shows queued/delivered/cancelled notes and restores their status on refresh. Notes are limited to 500 characters, with at most five waiting; the same submission ID cannot enqueue duplicates. Delivery is claimed atomically by run and turn, so a retry cannot consume a second batch. Notes sent after a turn starts wait for the following turn; the ending accepts no new notes. All notes are kept in memory only and pending notes are cancelled if the run stops.
+
 For Windows testing, `TTS_ENGINE=sapi` can replace the GPU voice while the LLM and Guard remain live. It changes the voice engine only.
 
 ## Checks

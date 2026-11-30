@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 export function createControlClient(base, { request = fetch, runId = randomUUID() } = {}) {
   let timer, failure;
-  async function post(body) {
-    const r = await request(`${base}/control/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  async function post(body, path = '/control/state') {
+    const r = await request(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...body, runId }), signal: AbortSignal.timeout(5000) });
     if (r.status === 404) throw new Error('Control Room is unavailable; restart the avatar server with the updated code');
     const state = await r.json().catch(() => ({ error: `Control Room HTTP ${r.status}` }));
@@ -28,6 +28,10 @@ export function createControlClient(base, { request = fetch, runId = randomUUID(
       const state = await r.json();
       if (state.runId !== runId || state.status !== 'running') throw new Error('Director session is no longer active');
       return { skip: state.skip, extend: state.extend };
+    },
+    async takeWhispers(turnId) {
+      if (failure) throw failure;
+      return (await post({ turnId }, '/control/whisper/take')).whispers;
     },
     async close(error) {
       clearInterval(timer);
