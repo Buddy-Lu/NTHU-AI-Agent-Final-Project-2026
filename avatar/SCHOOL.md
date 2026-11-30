@@ -46,7 +46,7 @@ $env:TTS_ENGINE = "school"
 node --env-file=.env avatar/serve.mjs
 ```
 
-Open http://localhost:8080 and click once to enable audio, then use **Say**.
+Open http://localhost:8080/avatar.html and click once to enable audio, then use **Say**. The integrated live desk is at http://localhost:8080/.
 The existing agent and director use the same `/say` endpoint, so they need no
 changes. Generating their dialogue still requires the existing LLM key. A direct
 **Say** request and the connection test do not.

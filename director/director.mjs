@@ -3,8 +3,8 @@
 // A speaking step starts only after her last clip ended.
 //   node director/director.mjs [--dry] [--twitch <channel>] [card id ...]
 //     --dry: no avatar server, no waiting (still calls the LLM)     card ids: only these cards, in show order
-// Needs the avatar server, with http://localhost:8080 open (click it once for sound) and board.html next to it.
-// Control Room: /control.html shows progress and accelerates the current segment.
+// Needs the avatar server, with http://localhost:8080 open and its audio enabled.
+// The integrated desk includes Live2D, the tier board, chat and Control Room.
 // Not here yet: plan mode, emotion state.
 import { pathToFileURL } from 'node:url';
 import { createControlClient } from './control-client.mjs';

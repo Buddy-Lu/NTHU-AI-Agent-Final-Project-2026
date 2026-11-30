@@ -8,8 +8,8 @@ Shiori is a bratty, foul-mouthed AI streamer with a Live2D avatar and a young En
 
 | Folder | What it is |
 |---|---|
-| `agent/` | The voice LLM (Claude Haiku 5.5). It takes a prompt and writes Shiori's lines with emotion and gesture tags, then sends them to the avatar server. |
-| `avatar/` | The avatar server (`serve.mjs`), the Live2D page (`index.html`), the tool catalog (`catalog.mjs`) and TTS (`tts.mjs`). |
+| `agent/` | The voice LLM (Claude Sonnet 5.5 by default; configurable with `VOICE_MODEL`). It takes a prompt and writes Shiori's lines with emotion and gesture tags, then sends them to the avatar server. |
+| `avatar/` | The avatar server (`serve.mjs`), integrated live desk (`index.html`), Live2D renderer (`avatar.html`), tool catalog (`catalog.mjs`) and TTS (`tts.mjs`). |
 | `avatar/models/` | The Alexia Live2D model. |
 | `avatar/voice/` | The reference clip for her voice clone and her pre-recorded laughs. |
 | `tests/` | Talk tests (`show.mjs`), voice and laugh generators, scripts, logs and recordings. |
@@ -28,7 +28,7 @@ echo ANTHROPIC_API_KEY=sk-ant-... > .env
 
 1. Start Shiori's voice (Qwen3-TTS in Google Colab): follow [`avatar/COLAB.md`](avatar/COLAB.md). Set `TTS_ENGINE=sapi` to skip Colab and use the Windows voice.
    For the optional course JupyterHub GPU connection (`TTS_ENGINE=school`), see [`avatar/SCHOOL.md`](avatar/SCHOOL.md).
-2. Start the avatar: `node avatar/serve.mjs`, then open http://localhost:8080 and click the page once.
+2. Start the avatar: `node avatar/serve.mjs`, then open http://localhost:8080 and click **啟用聲音**. The model, tier board, chat and controls are all on this page.
 3. Make her talk:
    ```
    node agent/voice.mjs "rant about Grok 4.7"
@@ -45,7 +45,11 @@ $env:TTS_ENGINE = "sapi"
 node avatar/serve.mjs
 ```
 
-Open http://localhost:8080, click the page once to enable audio, and enter an English sentence in the **Say** box. This reads your text directly and does not require an Anthropic API key. You can also try the expression and gesture buttons.
+Open http://localhost:8080 and click **啟用聲音**. The integrated page shows Shiori, the tier list, chat, and Director controls together. **專注舞台** hides the controls without creating another player or interrupting audio. Keep this as your only active playback page; close old standalone model tabs to avoid playing the same audio in two windows.
+
+The right-hand panel switches between **節目控制** (progress, Skip, Extend and Whisper) and **角色操控** (the original expression, effect, gesture, gaze, outfit, pose, mouth and text-to-speech controls). Character controls scroll within the panel and operate the same live model; switching modes keeps audio and Director updates running. **朗讀文字** reads the entered text directly, while the Director's show dialogue continues to use the LLM.
+
+For manual voice/expression tests, use <http://localhost:8080/avatar.html> instead of the integrated desk. Its **Say** box reads your text directly without an Anthropic API key. The standalone `/avatar.html`, `/board.html`, and `/chat.html` routes also remain available as OBS sources; the integrated desk includes private operator controls.
 
 SAPI uses `Microsoft Zira Desktop` by default. If needed, set `TTS_SAPI_VOICE` to another installed Windows voice before starting the server. This local voice differs from Shiori's cloned Qwen voice and does not apply delivery-style instructions.
 
@@ -55,13 +59,15 @@ Generating new dialogue with `agent/voice.mjs` or `tests/show.mjs` still require
 
 ## Control Room
 
-Restart the avatar server after updating, then open <http://localhost:8080/control.html> alongside the Live2D and tier board pages. The control room shows the current segment, card, completed-card count, generation/playback state, and chat countdown. Start the show using the existing Director command, for example:
+Restart the avatar server after updating, then open <http://localhost:8080/>. The right-hand control panel shows the current segment, card, completed-card count, generation/playback state, and chat countdown. No additional tabs or test ports are needed. Start the show using the existing Director command, for example:
 
 ```
 node director/director.mjs astra sol mistral qwen kimi
 ```
 
 This runs five real LLM-driven cards across two segments. The usual Anthropic key and TTS configuration are required. There is no preset-dialogue demo mode. `--dry` still calls the LLM, but runs without the avatar server or interactive control room.
+
+Both the server and Director default to port **8080**. If an earlier test terminal still has overrides, set `$env:PORT = "8080"` for the server and `$env:AVATAR_URL = "http://localhost:8080"` for the Director. A standalone control-only page remains at `/control.html`.
 
 **加速本段** lets the current generated/queued turn finish, then ranks the remaining cards in that segment with at most one LLM-generated line each. It skips unstarted chat reactions and tangents, settles flip cards in their final tier, and returns to normal pacing in the next segment. A chat wait already in progress finishes before the command applies. The UI distinguishes a pending request from active acceleration.
 

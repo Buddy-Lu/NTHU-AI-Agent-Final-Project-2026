@@ -1,5 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tier board</title>
 <style>
   /* --tile: one square card. Sized so six tiers and the pool fit one 16:9 screen. */
@@ -19,12 +20,18 @@
   .card.held > * { animation: wobble .22s ease-in-out infinite alternate; }
   @keyframes wobble { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
 </style>
+<script>if(new URLSearchParams(location.search).get('embed')==='1')document.documentElement.classList.add('embedded');</script>
+<style>
+html.embedded{--tile:clamp(46px,min(8.2vh,10.5vw),66px)}html.embedded body{background:white;padding:10px;overflow:auto}html.embedded .row{background:#f5f7fc;border-bottom:2px solid white;border-radius:5px}html.embedded .row.over{background:#e6ecfb}html.embedded .label{font-weight:650}html.embedded .card{font-size:clamp(10px,calc(var(--tile)*.20),13px);border-radius:6px;line-height:1.15}#pool-title{display:none}html.embedded #pool-title{display:block;color:#8996aa;font-size:11px;font-weight:500;margin:13px 0 7px}html.embedded #pool{margin-top:0}
+</style>
 <div id="rows"></div>
+<div id="pool-title">待排名</div>
 <div id="pool"></div>
 <script>
   const COLORS = { S: '#ff7f7f', A: '#ffbf7f', B: '#ffdf7f', C: '#ffff7f', D: '#bfff7f', F: '#7fff7f' };
   const SEGMENT = { frontier: '#b9d6ff', china: '#ffc9c9', cheap: '#c9f2d0', makers: '#e4ccff' };
   const rows = {}, tiles = {};
+  const embedded = document.documentElement.classList.contains('embedded');
   let state;
 
   for (const [tier, color] of Object.entries(COLORS)) {
@@ -57,6 +64,11 @@
     if (!state) return;
     const size = state.cards.length && (tiles[state.cards[0].id] ??= tile(state.cards[0])).offsetWidth;
     const step = size * 1.08;
+    if (embedded) for (const [tier, row] of Object.entries(rows)) {
+      const columns = Math.max(1, Math.floor(row.lastChild.clientWidth / step));
+      const count = state.tiers[tier].length + (state.held && state.over === tier && !state.tiers[tier].includes(state.held) ? 1 : 0);
+      row.style.height = `${Math.max(1, Math.ceil(count / columns)) * step + size * .08}px`;
+    }
     const poolBox = document.getElementById('pool').getBoundingClientRect();
     const perRow = Math.max(1, Math.floor(poolBox.width / step));
     document.getElementById('pool').style.height = `${Math.ceil(state.cards.length / perRow) * step}px`;
@@ -69,7 +81,9 @@
       if (tier) {
         const box = rows[tier].lastChild.getBoundingClientRect();
         const n = state.tiers[tier].indexOf(card.id);
-        x = box.left + n * step; y = box.top + (box.height - size) / 2;
+        const columns = embedded ? Math.max(1, Math.floor(box.width / step)) : Infinity;
+        x = box.left + (n % columns) * step;
+        y = embedded ? box.top + size * .04 + Math.floor(n / columns) * step : box.top + (box.height - size) / 2;
       } else {   // every card keeps its own place in the pool
         x = poolBox.left + (i % perRow) * step; y = poolBox.top + Math.floor(i / perRow) * step;
       }
@@ -80,8 +94,15 @@
         if (state.over) {
           const box = rows[state.over].lastChild.getBoundingClientRect();
           // a bit of chance, so hovering the same tier twice still moves
-          x = box.left + step * (state.tiers[state.over].length + Math.random() * 3);
-          y = box.top + (Math.random() - .5) * size * .6;
+          if (embedded) {
+            const columns = Math.max(1, Math.floor(box.width / step));
+            const n = state.tiers[state.over].length;
+            x = box.left + (n % columns) * step;
+            y = box.top + Math.floor(n / columns) * step + (Math.random() - .5) * size * .2;
+          } else {
+            x = box.left + step * (state.tiers[state.over].length + Math.random() * 3);
+            y = box.top + (Math.random() - .5) * size * .6;
+          }
           rows[state.over].classList.add('over');
         } else y -= size * .6;
       }
@@ -93,4 +114,5 @@
 
   new EventSource('/board-events').onmessage = e => { state = JSON.parse(e.data); draw(); };
   addEventListener('resize', draw);
+  addEventListener('scroll', draw);
 </script>

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Shiori Chat</title>
 <style>
   /* transparent for OBS; ?bg=1e1e24 gives a dark background when viewing in a normal browser */
@@ -10,19 +11,23 @@
   .msg { flex: none; background: rgba(0,0,0,.65); border-radius: 10px; padding: 8px 12px; color: #fff; font: 20px sans-serif; overflow-wrap: anywhere; }
   .msg b { margin-right: 8px; }
 </style>
+<script>if(new URLSearchParams(location.search).get('embed')==='1')document.documentElement.classList.add('embedded');</script>
+<style>html.embedded body{background:white}html.embedded #chat{gap:7px;padding:10px}html.embedded .msg{background:#f2f5fa;border-radius:7px;padding:8px 10px;color:#526079;font:13px/1.7 system-ui,"Microsoft JhengHei",sans-serif}#empty{position:absolute;inset:0;display:none;place-items:center;font:13px system-ui,sans-serif;color:#9ba7b9;pointer-events:none}html.embedded #empty{display:grid}#empty[hidden]{display:none!important}</style>
 </head>
 <body>
 <div id="chat"></div>
+<div id="empty">等待聊天室訊息…</div>
 <script>
   const bg = new URLSearchParams(location.search).get('bg');
   if (/^[0-9a-f]{6}$/i.test(bg)) document.body.style.background = '#' + bg;
   const box = document.getElementById('chat');
   const hue = name => [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0);   // same name, same colour
   new EventSource('/chat-events').onmessage = e => {
+    document.getElementById('empty').hidden = true;
     const { user, text } = JSON.parse(e.data);
     const row = Object.assign(document.createElement('div'), { className: 'msg' });
     const who = Object.assign(document.createElement('b'), { textContent: user });   // textContent: chat is never HTML
-    who.style.color = `hsl(${hue(user)} 80% 72%)`;
+    who.style.color = document.documentElement.classList.contains('embedded') ? `hsl(${hue(user)} 55% 40%)` : `hsl(${hue(user)} 80% 72%)`;
     row.append(who, text);
     box.append(row);
     while (box.children.length > 30) box.firstChild.remove();
