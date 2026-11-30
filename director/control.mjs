@@ -8,12 +8,14 @@ const integer = v => Number.isInteger(v) && v >= 0;
 export function createControlRoom({ now = Date.now, staleMs = 20_000 } = {}) {
   let state = { runId: null, status: 'idle', phase: 'opening', activity: 'ready', segment: null, card: null,
     segments: [], completed: 0, total: 0, segmentCompleted: 0, accelerated: false, phaseEndsAt: null, skip: null,
-    extended: false, extensionDone: false, extend: null, error: null, lastSeen: null, revision: 0 };
+    extended: false, extensionDone: false, extend: null, whispers: [], error: null, lastSeen: null, revision: 0 };
+  let whisperIds = new Map(), lastWhisperTurn = 0, lastWhisperDelivery = [];
   const listeners = new Set();
   const notify = () => { const s = snapshot(); for (const listener of listeners) listener(s); };
   function expire() {
     if (state.status === 'running' && now() - state.lastSeen > staleMs) {
       state = { ...state, status: 'disconnected', skip: null, extend: null, revision: state.revision + 1 };
+      state.whispers = state.whispers.map(w => w.state === 'queued' ? { ...w, state: 'cancelled' } : w);
       notify();
     }
   }
@@ -22,7 +24,8 @@ export function createControlRoom({ now = Date.now, staleMs = 20_000 } = {}) {
     const canSkip = state.status === 'running' && activePhases.has(state.phase) && !!state.segment
       && state.segmentCompleted < state.segment.total && !state.skip && !state.accelerated;
     const canExtend = canSkip && !state.extend && !state.extended;
-    return structuredClone({ ...state, canSkip, canExtend, serverTime: now() });
+    const canWhisper = state.status === 'running' && state.phase !== 'ending';
+    return structuredClone({ ...state, canSkip, canExtend, canWhisper, serverTime: now() });
   }
   function update(body) {
     if (!body || !text(body.runId, 100) || !body.runId) fail('runId is required');
@@ -38,7 +41,7 @@ export function createControlRoom({ now = Date.now, staleMs = 20_000 } = {}) {
     const next = same ? { ...state } : { runId: body.runId, status: 'running', phase: 'opening', activity: 'ready',
       segment: null, card: null, segments: [], completed: 0, total: 0, segmentCompleted: 0,
       accelerated: false, phaseEndsAt: null, skip: null, extended: false, extensionDone: false, extend: null,
-      error: null, revision: state.revision };
+      whispers: [], error: null, revision: state.revision };
     const keys = ['status', 'phase', 'activity', 'segment', 'card', 'segments', 'completed', 'total',
       'segmentCompleted', 'accelerated', 'extended', 'extensionDone', 'phaseEndsAt', 'error'];
     for (const k of keys) if (Object.hasOwn(body, k)) next[k] = body[k];
@@ -61,6 +64,8 @@ export function createControlRoom({ now = Date.now, staleMs = 20_000 } = {}) {
       if (state.extend && state.extend.state !== 'cancelled') next.extend = { ...state.extend,
         state: next.extensionDone ? 'completed' : next.extended ? 'applied' : state.extend.state };
     }
+    if (next.status !== 'running') next.whispers = next.whispers.map(w => w.state === 'queued' ? { ...w, state: 'cancelled' } : w);
+    if (!same) { whisperIds = new Map(); lastWhisperTurn = 0; lastWhisperDelivery = []; }
     next.lastSeen = now(); next.revision = state.revision + 1;
     state = structuredClone(next); notify(); return snapshot();
   }
@@ -82,7 +87,40 @@ export function createControlRoom({ now = Date.now, staleMs = 20_000 } = {}) {
     state.extend = { segmentId, state: 'pending' }; state.revision++;
     notify(); return snapshot();
   }
-  return { snapshot, update, skip, extend, expire, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } };
+  function whisper(body = {}) {
+    const current = snapshot();
+    const { runId, requestId, text: raw } = body || {};
+    if (!runId || runId !== state.runId || state.status !== 'running') fail('The Director run has changed', 409);
+    if (!text(requestId, 100) || !requestId || !text(raw, 500) || !raw.trim()) fail('A requestId and 1–500 characters of text are required');
+    const note = raw.trim();
+    if (whisperIds.has(requestId)) {
+      if (whisperIds.get(requestId) !== note) fail('This requestId was already used for another note', 409);
+      return current;
+    }
+    if (!current.canWhisper) fail('The last LLM turn has already started', 409);
+    if (state.whispers.filter(w => w.state === 'queued').length >= 5) fail('At most 5 whispers may wait for the next turn', 429);
+    if (whisperIds.size >= 200) fail('This run has reached its whisper limit', 429);
+    whisperIds.set(requestId, note);
+    state.whispers = [...state.whispers, { id: requestId, text: note, state: 'queued', turnId: null }].slice(-20);
+    state.revision++;notify();return snapshot();
+  }
+  function takeWhispers(body = {}) {
+    const { runId, turnId } = body || {};
+    snapshot();
+    if (!runId || runId !== state.runId || state.status !== 'running') fail('The Director run has changed', 409);
+    if (!Number.isInteger(turnId) || turnId < 1) fail('turnId must be a positive integer');
+    if (turnId < lastWhisperTurn) fail('This LLM turn has already passed', 409);
+    if (turnId === lastWhisperTurn) return structuredClone({ whispers: lastWhisperDelivery });
+    lastWhisperTurn = turnId;
+    lastWhisperDelivery = state.whispers.filter(w => w.state === 'queued').map(w => ({ ...w, state: 'delivered', turnId }));
+    if (lastWhisperDelivery.length) {
+      state.whispers = state.whispers.map(w => w.state === 'queued' ? { ...w, state: 'delivered', turnId } : w);
+      state.revision++;notify();
+    }
+    return structuredClone({ whispers: lastWhisperDelivery });
+  }
+  return { snapshot, update, skip, extend, whisper, takeWhispers, expire,
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } };
 }
 
 // Reuses the avatar server's body parser and JSON response helper.
@@ -99,7 +137,9 @@ export function createControlRoutes({ readBody, json, room = createControlRoom()
   async function handle(req, res, pathname) {
     if (!pathname.startsWith('/control/')) return false;
     try {
-      if (!['/control/state', '/control/events', '/control/skip', '/control/extend'].includes(pathname)) { json(res, 404, { error: 'not found' }); return true; }
+      const actions = { '/control/state': room.update, '/control/skip': room.skip, '/control/extend': room.extend,
+        '/control/whisper': room.whisper, '/control/whisper/take': room.takeWhispers };
+      if (!Object.hasOwn(actions, pathname) && pathname !== '/control/events') { json(res, 404, { error: 'not found' }); return true; }
       if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '')) fail('Local host only', 403);
       if (pathname === '/control/events') {
         if (req.method !== 'GET') fail('GET only', 405);
@@ -115,7 +155,7 @@ export function createControlRoutes({ readBody, json, room = createControlRoom()
         if (origin !== `http://${req.headers.host}`) fail('Same-origin requests only', 403);
       }
       let body; try { body = await readBody(req); } catch { fail('Invalid JSON'); }
-      json(res, 200, pathname === '/control/skip' ? room.skip(body) : pathname === '/control/extend' ? room.extend(body) : room.update(body));
+      json(res, 200, actions[pathname](body));
     } catch (e) { json(res, e.status || 500, { error: e.status ? e.message : 'Control request failed' }); }
     return true;
   }

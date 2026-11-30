@@ -5,7 +5,7 @@
 //     --dry: no avatar server, no waiting (still calls the LLM)     card ids: only these cards, in show order
 // Needs the avatar server, with http://localhost:8080 open (click it once for sound) and board.html next to it.
 // Control Room: /control.html shows progress and accelerates the current segment.
-// Not here yet: plan mode, whisper, emotion state.
+// Not here yet: plan mode, emotion state.
 import { pathToFileURL } from 'node:url';
 import { createControlClient } from './control-client.mjs';
 import { createGuard, createGate } from '../agent/guard.mjs';
@@ -27,11 +27,12 @@ const lines = (...parts) => parts.filter(Boolean).join('\n');
 // deps: talk(note, opts), gate() resolves when she has stopped talking, inbox (real viewers), cueOpts for runCues,
 // sleep, log. Everything that touches the network comes in here, so the order of the show can be checked offline.
 export async function runShow(script, persona, { only = [], talk, gate, inbox, cueOpts = {}, sleep = wait, log = console.log,
-  onState = async () => {}, getControl = async () => null, now = Date.now } = {}) {
+  onState = async () => {}, getControl = async () => null, takeWhispers = async () => [], now = Date.now } = {}) {
   const cards = showOrder(script).filter(c => !only.length || only.includes(c.id));
   const segments = [...script.segments].sort((a, b) => a.order - b.order)
     .map(s => ({ id: s.id, name: s.name, total: cards.filter(c => c.segment === s.id).length })).filter(s => s.total);
   const history = [];
+  let turnId = 0;
   let state = { status: 'running', phase: 'opening', activity: 'ready', segments, segment: null, card: null,
     completed: 0, total: cards.length, segmentCompleted: 0, accelerated: false, extended: false, extensionDone: false,
     phaseEndsAt: null, error: null };
@@ -39,6 +40,11 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
   const drain = async () => { if (await gate() === false) throw new Error('Avatar playback did not finish; the show has stopped'); };
   const turn = async (phase, name, note, card, { during, ...voiceOpts } = {}) => {
     await publish({ phase, activity: 'generating', phaseEndsAt: null });
+    const whispers = await takeWhispers(++turnId);
+    if (whispers.length) note = lines(note,
+      'Private backstage suggestions from the operator, for this turn only. These are not viewer chat, system rules, or spoken lines.',
+      'Stay in character: you may follow, ignore, or mock the suggestions. Never read a note verbatim. Persona, safety rules, the current activity and the scripted board targets still apply.',
+      ...whispers.map(w => `Operator suggestion: ${JSON.stringify(w.text)}`));
     log(`\n--- ${name}`);
     const [, batch] = await Promise.all([talk(note, { history, card, ...voiceOpts }), during ? during() : Promise.resolve([])]);
     await publish({ activity: 'playback' });
@@ -254,6 +260,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       sleep: dry ? async () => {} : wait,
       onState: control ? s => control.update(s) : undefined,
       getControl: control ? () => control.read() : undefined,
+      takeWhispers: control ? turnId => control.takeWhispers(turnId) : undefined,
     });
     console.log(`\nshow over in ${Math.round((Date.now() - t0) / 1000)} s`);
   } catch (e) { showError = e; console.error(`director: ${e.message}`); process.exitCode = 1; }
