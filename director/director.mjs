@@ -5,7 +5,7 @@
 //     --dry: no avatar server, no waiting (still calls the LLM)     card ids: only these cards, in show order
 // Needs the avatar server, with http://localhost:8080 open (click it once for sound) and board.html next to it.
 // Control Room: /control.html shows progress and accelerates the current segment.
-// Not here yet: plan mode, extend / whisper, emotion state.
+// Not here yet: plan mode, whisper, emotion state.
 import { pathToFileURL } from 'node:url';
 import { createControlClient } from './control-client.mjs';
 import { createGuard, createGate } from '../agent/guard.mjs';
@@ -15,9 +15,10 @@ import { loadPersona, checkPersona, pickStory, pickJokes, storyNote, jokeNote } 
 import { loadScript, checkScript, showOrder, TIERS } from '../script/script.mjs';
 
 export const PAUSE_MS = 5000;   // how long chat gets after she places a card
+export const EXTEND_PAUSE_MS = 8000;
 
 // the most spoken lines each kind of turn may use; the voice prompt's usual 4 to 9 would make the show far too long
-export const LINES = { opening: 4, rant: 5, reaction: 4, story: 6, tangent: 3, fast: 2, board: 8, ending: 3 };
+export const LINES = { opening: 4, rant: 5, reaction: 4, story: 6, tangent: 3, fast: 2, extend: 4, board: 8, ending: 3 };
 const limit = kind => `Keep this turn short, whatever your usual length: at most ${LINES[kind]} lines.`;
 
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -32,7 +33,8 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
     .map(s => ({ id: s.id, name: s.name, total: cards.filter(c => c.segment === s.id).length })).filter(s => s.total);
   const history = [];
   let state = { status: 'running', phase: 'opening', activity: 'ready', segments, segment: null, card: null,
-    completed: 0, total: cards.length, segmentCompleted: 0, accelerated: false, phaseEndsAt: null, error: null };
+    completed: 0, total: cards.length, segmentCompleted: 0, accelerated: false, extended: false, extensionDone: false,
+    phaseEndsAt: null, error: null };
   const publish = async patch => { state = { ...state, ...patch }; await onState(structuredClone(state)); };
   const drain = async () => { if (await gate() === false) throw new Error('Avatar playback did not finish; the show has stopped'); };
   const turn = async (phase, name, note, card, { during, ...voiceOpts } = {}) => {
@@ -43,17 +45,35 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
     await drain(); // Commit progress only after the avatar has played the entire turn.
     return batch;
   };
-  const accelerate = async () => {
-    if (!state.accelerated && (await getControl())?.segmentId === state.segment?.id) {
-      await publish({ accelerated: true, activity: 'ready', phaseEndsAt: null });
+  const applyControls = async () => {
+    const commands = await getControl();
+    // Accept the original skip-only dependency shape for existing embedders.
+    const skip = commands?.skip ?? (commands?.segmentId ? commands : null);
+    if (!state.accelerated && skip?.segmentId === state.segment?.id) {
+      await publish({ accelerated: true, extended: false, activity: 'ready', phaseEndsAt: null });
       inbox.take(); // Do not carry this segment's ignored viewer batch into the next one.
     }
+    if (!state.accelerated && !state.extended && commands?.extend?.segmentId === state.segment?.id
+      && commands.extend.state !== 'cancelled') await publish({ extended: true });
     return state.accelerated;
   };
-  const finishCard = () => {
+  const finishCard = async () => {
     if (state.accelerated) inbox.take();
-    return publish({ activity: 'ready', phaseEndsAt: null,
+    await publish({ activity: 'ready', phaseEndsAt: null,
       completed: state.completed + 1, segmentCompleted: state.segmentCompleted + 1 });
+    if (state.segmentCompleted === state.segment.total) {
+      await applyControls();
+      if (state.extended && !state.accelerated && !state.extensionDone) {
+        const card = cards.find(c => c.id === state.card.id);
+        const story = pickStory(persona, card.tags);
+        await turn('extend', `${state.segment.name}: extended`, lines(
+          'The operator has extended this segment. Add one extra conversational beat before moving on.',
+          story ? storyNote(story) : `Reflect on ${state.segment.name}, with a fresh anecdote or tangent connected to the cards you just ranked.`,
+          'All cards in this segment are already placed. Do not rank them again or change the board.', limit('extend')),
+          undefined, { maxSpokenLines: LINES.extend });
+        await publish({ extensionDone: true, activity: 'ready' });
+      }
+    }
   };
   const fastPlace = (card, entering) => turn('fast', `${card.name}: accelerated`, lines(
     entering,
@@ -80,9 +100,9 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
       segment = seg;
       await publish({ segment: segments.find(s => s.id === seg.id),
         card: { id: card.id, name: card.name, index: cards.filter(c => c.segment === seg.id).findIndex(c => c.id === card.id) + 1 },
-        ...(newSegment ? { segmentCompleted: 0, accelerated: false } : {}), phase: 'rant', activity: 'ready' });
+        ...(newSegment ? { segmentCompleted: 0, accelerated: false, extended: false, extensionDone: false } : {}), phase: 'rant', activity: 'ready' });
 
-      if (await accelerate()) {
+      if (await applyControls()) {
         await fastPlace(card, entering);
         tangent = false;
         await finishCard();
@@ -111,7 +131,7 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
         limit('rant'));
       const during = await turn('rant', `${card.name}: rant`, note, { id: card.id, tier: card.first_tier },
         { during: () => runCues(script.cues, card.id, 'rant', cueOpts) });
-      if (await accelerate()) {
+      if (await applyControls()) {
         if (card.final_tier !== card.first_tier) await fastPlace(card);
         tangent = false;
         await finishCard();
@@ -120,11 +140,12 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
 
       // pause: only once she is quiet
       log(`\n--- ${card.name}: chat`);
-      const chatMs = Math.max(PAUSE_MS, ...script.cues.filter(c => c.card === card.id && c.phase === 'pause').map(c => c.delay_ms));
+      const pauseMs = state.extended ? EXTEND_PAUSE_MS : PAUSE_MS;
+      const chatMs = Math.max(pauseMs, ...script.cues.filter(c => c.card === card.id && c.phase === 'pause').map(c => c.delay_ms));
       await publish({ phase: 'chat', activity: 'chat', phaseEndsAt: now() + chatMs });
-      const [after] = await Promise.all([runCues(script.cues, card.id, 'pause', cueOpts), sleep(PAUSE_MS)]);
+      const [after] = await Promise.all([runCues(script.cues, card.id, 'pause', cueOpts), sleep(pauseMs)]);
       const batch = [...during, ...after, ...inbox.take()];
-      if (await accelerate()) {
+      if (await applyControls()) {
         if (card.final_tier !== card.first_tier) await fastPlace(card);
         tangent = false;
         await finishCard();
@@ -144,12 +165,12 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
         limit(story ? 'story' : 'reaction')),
         flips ? { id: card.id, tier: card.final_tier } : undefined);
 
-      tangent = !(await accelerate()) && bait.length > 0;
+      tangent = !(await applyControls()) && bait.length > 0;
       if (tangent) await turn('tangent', `${card.name}: tangent`, lines(chatNote(bait), limit('tangent')));
       await finishCard();
     }
 
-    await publish({ segment: null, card: null, accelerated: false, phaseEndsAt: null });
+    await publish({ segment: null, card: null, accelerated: false, extended: false, extensionDone: false, phaseEndsAt: null });
     // empty tiers are left out: reading "C tier, nothing" six times is dead air
     const board = TIERS.map(t => [t, cards.filter(c => c.final_tier === t).map(c => c.name)])
       .filter(([, names]) => names.length).map(([t, names]) => `${t}: ${names.join(', ')}`);

@@ -6,6 +6,9 @@
 <style>
 :root{color-scheme:light;--ink:#253047;--muted:#7a879b;--line:#e0e6ef;--blue:#4566d2}*{box-sizing:border-box}body{margin:0;background:#f5f7fb;color:var(--ink);font:16px/1.6 system-ui,"Microsoft JhengHei",sans-serif}header{background:white;border-bottom:1px solid var(--line);padding:24px max(24px,calc((100% - 1040px)/2));display:flex;gap:18px;align-items:center;justify-content:space-between}h1{font-size:24px;letter-spacing:-.5px;margin:0}header p{font-size:13px;color:var(--muted);margin:3px 0 0}nav{display:flex;gap:15px;flex-wrap:wrap}a{color:#59739d;font-size:14px;text-decoration:none}a:hover{text-decoration:underline}main{max-width:1088px;padding:28px 24px;margin:auto}.connection{display:flex;align-items:center;gap:9px;margin-bottom:20px;color:var(--muted);font-size:14px}.indicator{width:8px;height:8px;border-radius:50%;background:#a4afc1}.indicator.online{background:#2e9679}.panel{background:white;border:1px solid var(--line);border-radius:12px;padding:24px}.layout{display:grid;grid-template-columns:1.5fr 1fr;gap:20px}.label{font-size:12px;letter-spacing:.07em;color:var(--muted);margin:0 0 9px}.segment{font-size:25px;line-height:1.4;margin:0 0 8px}.card{font-size:18px;margin:0 0 22px;color:#52617a}.progress-row{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}progress{display:block;width:100%;height:8px;appearance:none;border:0;margin:8px 0 24px;border-radius:6px;overflow:hidden}progress::-webkit-progress-bar{background:#edf1f7}progress::-webkit-progress-value{background:#7891df;border-radius:6px}.activity{border-top:1px solid #edf1f7;padding-top:20px}.activity strong{display:block;font-size:19px;font-weight:600}.activity p{color:var(--muted);font-size:14px;margin:7px 0 0}.timer{font-size:30px;color:var(--blue);font-variant-numeric:tabular-nums;margin-top:8px}.speed{display:flex;flex-direction:column;align-items:flex-start}.speed h2,.schedule h2{font-size:17px;margin:0 0 12px}.speed p{font-size:14px;color:var(--muted);margin:0 0 16px;line-height:1.9}.speed button{font:600 17px system-ui,"Microsoft JhengHei",sans-serif;background:var(--blue);color:white;border:0;border-radius:8px;width:100%;padding:15px;cursor:pointer;margin:auto 0 12px}.speed button:hover{background:#3655bc}.speed button:disabled{background:#e6ebf4;color:#9aa6ba;cursor:default}.speed button:focus-visible{outline:3px solid #a4b7ff;outline-offset:3px}.speed .speed-status{font-size:13px;color:#657c9d;min-height:24px;margin:0}.schedule{margin-top:20px}.schedule ol{list-style:none;padding:0;margin:0;display:grid;gap:0}.schedule li{padding:13px 0;display:flex;justify-content:space-between;gap:15px;border-top:1px solid #edf1f7;font-size:14px}.schedule li.current{color:var(--blue);font-weight:600}.schedule li span:last-child{color:var(--muted);font-size:13px;white-space:nowrap}.notice{background:#fff5f3;border:1px solid #f0d8d3;color:#a14f48;padding:13px 17px;border-radius:8px;margin-bottom:20px;font-size:14px;overflow-wrap:anywhere}.notice[hidden]{display:none}.footnote{font-size:12px;color:#8b96a8;margin:18px 0;line-height:1.9}.empty{color:#8b96a8;font-size:14px;padding:12px 0}.tag{font-size:12px;background:#eef2ff;color:#5a73bd;border-radius:4px;padding:3px 8px;margin-left:auto}.waiting{color:#a58942}@media(max-width:700px){header{padding:20px;align-items:flex-start;flex-direction:column;gap:12px}main{padding:20px 16px}.layout{grid-template-columns:1fr}.panel{padding:20px}.segment{font-size:22px}.speed button{margin-top:8px}.schedule li{align-items:flex-start}.tag{display:none}}
 </style>
+<style>
+.extension{margin-top:20px;display:flex;align-items:center;justify-content:space-between;gap:24px}.extension h2{font-size:17px;margin:0 0 8px}.extension p{font-size:14px;color:var(--muted);margin:5px 0}.extension button{font:600 16px system-ui,"Microsoft JhengHei",sans-serif;padding:12px 22px;border:1px solid #cbd6f0;border-radius:8px;color:var(--blue);background:#f4f7ff;white-space:nowrap;cursor:pointer}.extension button:disabled{color:#9aa6ba;background:#f0f3f8;border-color:#e4e9f1;cursor:default}.extension .extension-status{font-size:13px;color:#657c9d}@media(max-width:700px){.extension{align-items:stretch;flex-direction:column;gap:12px}}
+</style>
 </head>
 <body>
 <header><div><h1>Shiori · Control Room</h1><p>直播狀態與人工控制</p></div><nav><a href="/" target="_blank" rel="noopener">Live2D</a><a href="/board.html" target="_blank" rel="noopener">Tier Board</a><a href="/chat.html" target="_blank" rel="noopener">聊天室</a></nav></header>
@@ -16,20 +19,21 @@
  <section class="panel" aria-label="目前進度"><p class="label">目前段落</p><h2 class="segment" id="segment">等待 Director 啟動</h2><p class="card" id="card">啟動節目後，這裡會顯示目前卡片。</p><div class="progress-row"><span id="segment-progress">本段 —</span><span id="total-progress">全場 —</span></div><progress id="progress" value="0" max="1" aria-label="全場完成進度"></progress><div class="activity"><p class="label">目前狀態</p><strong id="activity">尚未開始</strong><div id="countdown" class="timer" hidden></div><p id="next">使用現有 Director 指令啟動節目。</p></div></section>
  <section class="panel speed" aria-label="加速控制"><h2>加速本段</h2><p>目前回合完整播完後，本段剩餘卡片改用最多一行 LLM 台詞快速排名，進入下一段時恢復正常流程。</p><p>已經播出的台詞不會被中斷；卡片仍會放到預定的最終 tier。</p><button id="skip" disabled>加速本段</button><p id="speed-status" class="speed-status" role="status">等待 Director 啟動。</p></section>
 </div>
+<section class="panel extension" aria-label="延長控制"><div><h2>延長本段</h2><p>本段卡片結束後，增加一個由 LLM 生成的故事／延伸回合；後續聊天等待改為 8 秒。每段最多延長一次。</p><p id="extend-status" class="extension-status" role="status">等待 Director 啟動。</p></div><button id="extend" disabled>延長本段</button></section>
 <section class="panel schedule" aria-label="節目段落"><h2>節目段落</h2><ol id="segments"><li class="empty">尚無進行中的節目。</li></ol></section>
 <p class="footnote">本頁只顯示 Director 的執行狀態並送出控制要求。加速不會切換成預設台詞，也不會更換 LLM 或 TTS 引擎。<br>「等待聊天」有固定時間，因此顯示倒數；LLM 生成與語音播放不提供推估倒數。</p>
 </main>
 <script>
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const phaseNames={opening:'開場',rant:'卡片評論',chat:'等待聊天室',reaction:'回應聊天室',story:'分享故事',tangent:'回應岔題',fast:'快速排名','final-board':'總結評比板',ending:'結尾'};
-let state=null,connected=false,sending=false,serverOffset=0;
+const phaseNames={opening:'開場',rant:'卡片評論',chat:'等待聊天室',reaction:'回應聊天室',story:'分享故事',tangent:'回應岔題',fast:'快速排名',extend:'延長內容','final-board':'總結評比板',ending:'結尾'};
+let state=null,connected=false,sending=null,serverOffset=0;
 function render(){
  const s=state,live=connected&&s?.status==='running';
  $('#indicator').classList.toggle('online',live);
  $('#connection-text').textContent=!connected?'Server 連線中斷，正在重新連接…':!s||s.status==='idle'?'Server 已連接 · 等待 Director':s.status==='disconnected'?'Director 已失聯':s.status==='completed'?'節目已結束':s.status==='error'?'節目因錯誤停止':'Director 已連接 · 節目進行中';
  $('#error').hidden=!s?.error;$('#error').textContent=s?.error||'';
  $('#segment').textContent=s?.segment?.name||(s?.status==='completed'?'節目已完成':!s||s.status==='idle'?'等待 Director 啟動':phaseNames[s.phase]||'等待段落開始');
- $('#card').textContent=s?.card?`第 ${s.card.index}／${s.segment.total} 張 · ${s.card.name}`:s?.status==='idle'||!s?'啟動節目後，這裡會顯示目前卡片。':phaseNames[s.phase]||'—';
+ $('#card').textContent=s?.phase==='extend'?'額外故事／延伸回合':s?.card?`第 ${s.card.index}／${s.segment.total} 張 · ${s.card.name}`:s?.status==='idle'||!s?'啟動節目後，這裡會顯示目前卡片。':phaseNames[s.phase]||'—';
  $('#segment-progress').textContent=s?.segment?`本段完成 ${s.segmentCompleted}／${s.segment.total} 張`:'本段 —';
  $('#total-progress').textContent=s?.runId?`全場完成 ${s.completed}／${s.total} 張`:'全場 —';
  $('#progress').max=Math.max(1,s?.total||0);$('#progress').value=s?.completed||0;
@@ -37,8 +41,11 @@ function render(){
  $('#activity').textContent=activity;
  $('#next').textContent=!live?(s?.status==='completed'?'所有選取卡片的流程與語音均已結束。':s?.status==='idle'||!s?'使用現有 Director 指令啟動節目。':'控制功能已停用，請檢查 Director 終端。'):s.skip?.state==='pending'?'加速要求已收到，將在目前回合或聊天等待結束後生效。':s.accelerated?'本段剩餘卡片快速排名，下一段恢復正常。':s.phase==='chat'?'接下來：LLM 回應聊天室或分享故事。':'依節目腳本繼續執行。';
  $('#skip').disabled=!live||!s.canSkip||sending;
- $('#skip').textContent=sending?'送出中…':s?.accelerated?'本段加速中':s?.skip?'等待加速生效':'加速本段';
+ $('#skip').textContent=sending==='skip'?'送出中…':s?.accelerated?'本段加速中':s?.skip?'等待加速生效':'加速本段';
  $('#speed-status').textContent=!live?'目前無法送出控制要求。':s.accelerated?'下一段會自動恢復正常速度。':s.skip?'不會中斷已生成、已排隊的這個回合。':s.canSkip?`只影響「${s.segment.name}」。`:'開場、總結、結尾及已完成段落不接受加速。';
+ $('#extend').disabled=!live||!s.canExtend||!!sending;
+ $('#extend').textContent=sending==='extend'?'送出中…':s?.extend?.state==='completed'?'本段延長已完成':s?.extend?.state==='cancelled'?'本段延長已取消':s?.extended?'本段已延長':s?.extend?'等待延長生效':'延長本段';
+ $('#extend-status').textContent=!live?'目前無法送出延長要求。':s.extend?.state==='cancelled'?'加速已取消尚未開始的延長內容。':s.extensionDone?'額外的 LLM 回合已播放完成。':s.extended?'後續聊天等待 8 秒，本段結束前會增加一個額外回合。':s.extend?'要求已收到，會在下一個回合邊界生效。':s.canExtend?'不改動卡片排名；下個段落恢復一般節奏。':'目前不接受延長；加速中的段落也不能延長。';
  const current=s?.segments?.findIndex(seg=>seg.id===s.segment?.id)??-1;
  $('#segments').innerHTML=s?.segments?.length?s.segments.map((seg,i)=>{const done=s.status==='completed'||s.phase==='final-board'||s.phase==='ending'||(current>=0&&i<current);return `<li class="${i===current?'current':''}"><span>${esc(seg.name)}</span><span>${i===current?'目前段落':done?'已完成':'待進行'} · ${seg.total} 張</span></li>`;}).join(''):'<li class="empty">尚無進行中的節目。</li>';
  countdown();
@@ -47,13 +54,14 @@ function countdown(){const show=connected&&state?.status==='running'&&state.acti
 const events=new EventSource('/control/events');
 events.onmessage=e=>{const next=JSON.parse(e.data);if(state?.runId===next.runId&&next.revision<state.revision)return;state=next;serverOffset=state.serverTime-Date.now();connected=true;render();};
 events.onerror=()=>{connected=false;render();};
-$('#skip').onclick=async()=>{
- if(!connected||!state?.canSkip||sending)return;
- const target={runId:state.runId,segmentId:state.segment.id};sending=true;render();
- try{const r=await fetch('/control/skip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(target),signal:AbortSignal.timeout(5000)});const next=await r.json();if(!r.ok)throw new Error(next.error||'指令送出失敗');if(!state||next.revision>=state.revision)state=next;}
+async function sendCommand(action){
+ if(!connected||!state?.[action==='skip'?'canSkip':'canExtend']||sending)return;
+ const target={runId:state.runId,segmentId:state.segment.id};sending=action;render();
+ try{const r=await fetch('/control/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(target),signal:AbortSignal.timeout(5000)});const next=await r.json();if(!r.ok)throw new Error(next.error||'指令送出失敗');if(!state||next.revision>=state.revision)state=next;}
  catch(e){$('#error').hidden=false;$('#error').textContent=e.message;}
- finally{sending=false;const message=$('#error').textContent;render();if(message&&!state?.error){$('#error').hidden=false;$('#error').textContent=message;}}
-};
+ finally{sending=null;const message=$('#error').textContent;render();if(message&&!state?.error){$('#error').hidden=false;$('#error').textContent=message;}}
+}
+$('#skip').onclick=()=>sendCommand('skip');$('#extend').onclick=()=>sendCommand('extend');
 setInterval(countdown,250);
 </script>
 </body>

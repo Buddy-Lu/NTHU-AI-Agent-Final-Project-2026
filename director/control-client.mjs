@@ -27,7 +27,7 @@ export function createControlClient(base, { request = fetch, runId = randomUUID(
       if (!r.ok) throw new Error(`Control Room HTTP ${r.status}`);
       const state = await r.json();
       if (state.runId !== runId || state.status !== 'running') throw new Error('Director session is no longer active');
-      return state.skip;
+      return { skip: state.skip, extend: state.extend };
     },
     async close(error) {
       clearInterval(timer);
