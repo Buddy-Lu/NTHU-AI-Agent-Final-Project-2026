@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createControlRoom, createControlRoutes } from './control.mjs';
 import { createControlClient } from './control-client.mjs';
-import { runShow, waitIdle } from './director.mjs';
+import { runShow, waitIdle, PAUSE_MS, EXTEND_PAUSE_MS } from './director.mjs';
 import { createBoard } from '../avatar/board.mjs';
 import { createInbox } from '../chat/twitch.mjs';
 import { loadScript } from '../script/script.mjs';
@@ -23,14 +23,27 @@ const room = createControlRoom({ now: () => clock });
 assert.equal(room.snapshot().status, 'idle');
 room.update(start);
 assert.ok(room.snapshot().canSkip);
+assert.ok(room.snapshot().canExtend);
+const extension = room.extend({ runId: start.runId, segmentId: frontier.id });
+assert.equal(extension.extend.state, 'pending');
+assert.equal(room.extend({ runId: start.runId, segmentId: frontier.id }).revision, extension.revision);
 const pending = room.skip({ runId: start.runId, segmentId: frontier.id });
 assert.equal(pending.skip.state, 'pending');
+assert.equal(pending.extend.state, 'cancelled');
+assert.throws(() => room.extend({ runId: start.runId, segmentId: frontier.id }), /accelerated/);
 assert.equal(room.skip({ runId: start.runId, segmentId: frontier.id }).revision, pending.revision);
 assert.throws(() => room.skip({ runId: start.runId, segmentId: china.id }), /changed/);
 assert.throws(() => room.update({ ...start, runId: 'another-run' }), /already running/);
 room.update({ runId: start.runId, accelerated: true });
 assert.equal(room.snapshot().skip.state, 'applied');
 assert.ok(!room.snapshot().canSkip);
+const extendedRoom = createControlRoom();extendedRoom.update(start);
+extendedRoom.extend({ runId: start.runId, segmentId: frontier.id });
+extendedRoom.update({ runId: start.runId, extended: true });
+assert.equal(extendedRoom.snapshot().extend.state, 'applied');
+extendedRoom.update({ runId: start.runId, extensionDone: true });
+assert.equal(extendedRoom.snapshot().extend.state, 'completed');
+assert.throws(() => extendedRoom.extend({ runId: start.runId, segmentId: china.id }), /changed/);
 room.update({ runId: start.runId, segment: china, card: null, segmentCompleted: 0, accelerated: false });
 assert.equal(room.snapshot().skip, null);
 assert.throws(() => room.skip({ runId: start.runId, segmentId: frontier.id }), /changed/);
@@ -46,21 +59,23 @@ room.update({ runId: 'new-run', status: 'completed', activity: 'completed', segm
 assert.ok(!room.snapshot().canSkip);
 
 // Use real cards and board validation, but record calls instead of synthesizing character lines.
-async function exercise({ only = ['sol', 'mistral', 'qwen', 'kimi'], phase, activity = 'generating', card = 'sol', failGate = false } = {}) {
-  const room = createControlRoom(), board = createBoard(script), states = [], turns = [], cues = [];
+async function exercise({ only = ['sol', 'mistral', 'qwen', 'kimi'], phase, activity = 'generating', card = 'sol',
+  failGate = false, command = 'skip', skipAfterExtend = false } = {}) {
+  const room = createControlRoom(), board = createBoard(script), states = [], turns = [], cues = [], sleeps = [];
   let latest, queued, requested = false;
   const inbox = createInbox();
   let thrown;
   try {
     await runShow(script, loadPersona(), {
-      only, inbox, log: () => {}, sleep: async () => {},
+      only, inbox, log: () => {}, sleep: async ms => sleeps.push({ segment: latest.segment.id, ms }),
       onState: async s => {
         latest = s;states.push(structuredClone(s));room.update({ ...s, runId: 'schedule-test' });
         if (!requested && s.phase === phase && s.activity === activity && s.card?.id === card) {
-          room.skip({ runId: 'schedule-test', segmentId: s.segment.id });requested = true;
+          room[command]({ runId: 'schedule-test', segmentId: s.segment.id });requested = true;
+          if (skipAfterExtend) room.skip({ runId: 'schedule-test', segmentId: s.segment.id });
         }
       },
-      getControl: async () => room.snapshot().skip,
+      getControl: async () => { const s = room.snapshot(); return { skip: s.skip, extend: s.extend }; },
       talk: async (note, opts) => {
         assert.equal(queued, undefined, 'previous turn must finish before another talk call');
         turns.push({ phase: latest.phase, segment: latest.segment?.id, note, ...opts });
@@ -78,7 +93,7 @@ async function exercise({ only = ['sol', 'mistral', 'qwen', 'kimi'], phase, acti
       cueOpts: { post: async () => cues.push(latest.segment.id), sleep: async () => {} },
     });
   } catch (e) { thrown = e; }
-  return { states, turns, cues, room, board, requested, thrown };
+  return { states, turns, cues, sleeps, room, board, requested, thrown };
 }
 const where = (board, id) => Object.entries(board.state().tiers).filter(([, ids]) => ids.includes(id)).map(([tier]) => tier);
 for (const [phase, activity] of [['rant', 'ready'], ['rant', 'generating'], ['rant', 'playback'], ['chat', 'chat'], ['reaction', 'generating']]) {
@@ -118,6 +133,21 @@ assert.match(stopped.thrown.message, /playback did not finish/);
 assert.equal(stopped.room.snapshot().status, 'error');
 assert.equal(stopped.room.snapshot().completed, 0);
 assert.equal(stopped.turns.length, 1);
+for (const phase of ['rant', 'chat', 'reaction']) {
+  const extended = await exercise({ phase, activity: phase === 'chat' ? 'chat' : 'generating', command: 'extend' });
+  assert.ifError(extended.thrown);
+  const bonus = extended.turns.filter(t => t.phase === 'extend');
+  assert.equal(bonus.length, 1);assert.equal(bonus[0].segment, frontier.id);
+  assert.equal(bonus[0].card, undefined, 'extension cannot change the board');
+  assert.ok(extended.sleeps.filter(s => s.segment === frontier.id).some(s => s.ms === EXTEND_PAUSE_MS));
+  assert.ok(extended.sleeps.filter(s => s.segment === china.id).every(s => s.ms === PAUSE_MS));
+  assert.equal(extended.states.find(s => s.phase === 'extend').segmentCompleted, 2, 'bonus starts after the last card completes');
+  for (const id of ['sol', 'mistral', 'qwen', 'kimi']) assert.deepEqual(where(extended.board, id), [script.cards.find(c => c.id === id).final_tier]);
+}
+const lateExtension = await exercise({ only: ['suno'], phase: 'story', card: 'suno', command: 'extend' });
+assert.ifError(lateExtension.thrown);assert.equal(lateExtension.turns.filter(t => t.phase === 'extend').length, 1);
+const cancelled = await exercise({ phase: 'rant', command: 'extend', skipAfterExtend: true });
+assert.ifError(cancelled.thrown);assert.ok(!cancelled.turns.some(t => t.phase === 'extend'));
 let fakeTime = 0;
 assert.equal(await waitIdle('unused', { request: async () => ({ json: async () => ({ idle: true, pages: 0 }) }),
   sleep: async () => { fakeTime += 1000; }, now: () => fakeTime, maxMs: 1000, log: () => {} }), false,
@@ -141,20 +171,24 @@ try {
   const events = await fetch(base + '/control/events');reader = events.body.getReader();
   const first = new TextDecoder().decode((await reader.read()).value);
   assert.match(first, /transport-test/);
+  assert.equal((await post('/control/extend', { runId: 'transport-test', segmentId: frontier.id })).status, 200);
+  assert.match(new TextDecoder().decode((await reader.read()).value), /pending/);
+  assert.equal((await client.read()).extend.segmentId, frontier.id);
   const response = await post('/control/skip', { runId: 'transport-test', segmentId: frontier.id });
   assert.equal(response.status, 200);
   assert.match(new TextDecoder().decode((await reader.read()).value), /pending/);
-  assert.equal((await client.read()).segmentId, frontier.id);
+  assert.equal((await client.read()).skip.segmentId, frontier.id);
+  assert.equal((await client.read()).extend.state, 'cancelled');
   assert.equal((await post('/control/skip', { runId: 'transport-test', segmentId: china.id })).status, 409);
   assert.equal((await post('/control/skip', {}, { Origin: 'https://other.example' })).status, 403);
   assert.equal((await fetch(base + '/control/skip')).status, 405);
   assert.equal((await post('/control/state', { runId: 'invalid', status: 'bad' })).status, 409);
   await client.update({ ...start, accelerated: true });
-  assert.equal((await client.read()).state, 'applied');
+  assert.equal((await client.read()).skip.state, 'applied');
   await client.update({ status: 'completed', activity: 'completed', segment: null, card: null });
   assert.equal((await fetch(base + '/control/state').then(r => r.json())).status, 'completed');
 } finally {
   await client.close();if (reader) await reader.cancel();routes.close();
   await new Promise(resolve => server.close(resolve));
 }
-console.log('control ok: state, stale/duplicate commands, all skip boundaries, final tiers, failures, HTTP and SSE');
+console.log('control ok: state, skip/extend boundaries and cancellation, final tiers, failures, HTTP and SSE');
