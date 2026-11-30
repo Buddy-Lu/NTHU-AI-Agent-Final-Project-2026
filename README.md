@@ -45,7 +45,7 @@ $env:TTS_ENGINE = "sapi"
 node avatar/serve.mjs
 ```
 
-Open http://localhost:8080 and click **啟用聲音**. The integrated page shows Shiori, the tier list, chat, and Director controls together. **專注舞台** hides the controls without creating another player or interrupting audio. Keep this as your only active playback page; close old standalone model tabs to avoid playing the same audio in two windows.
+Open http://localhost:8080 and click **啟用聲音**. The integrated page shows Shiori, the tier list, chat, and Director controls together. **專注舞台** hides the controls without creating another player or interrupting audio. The server sends speech to one playback page, even when several tabs or browsers are open. On another desk, **在此播放** takes over after the queued speech finishes; clicking a standalone avatar page does the same. Character commands still reach every model page. Interrupted clips are not replayed automatically when their playback page disconnects.
 
 The right-hand panel switches between **節目控制** (progress, Skip, Extend and Whisper) and **角色操控** (the original expression, effect, gesture, gaze, outfit, pose, mouth and text-to-speech controls). Character controls scroll within the panel and operate the same live model; switching modes keeps audio and Director updates running. **朗讀文字** reads the entered text directly, while the Director's show dialogue continues to use the LLM.
 

@@ -32,7 +32,10 @@ addEventListener('message',e=>{
    document.getElementById('controls-loading').hidden=true;
   }
   if(e.data?.type==='shiori:audio'){
-   audioEnabled=!!e.data.enabled;audio.disabled=false;audio.textContent=audioEnabled?'靜音':'啟用聲音';hint.hidden=audioEnabled;hint.textContent='點「啟用聲音」即可開始播放。';
+   audioEnabled=!!e.data.enabled;audio.disabled=!e.data.ready||!!e.data.pending;
+   audio.textContent=!e.data.ready?'連接播放器…':e.data.pending?'等待接手…':audioEnabled?'靜音':e.data.active?'啟用聲音':'在此播放';
+   hint.hidden=audioEnabled;
+   hint.textContent=!e.data.ready?'播放器正在連線…':e.data.pending?'等待已排入的語音播完後，在此頁播放。':e.data.active?'點「啟用聲音」即可開始播放。':'另一個頁面負責語音；按「在此播放」可切換。';
   }else if(e.data?.type==='shiori:avatar-error'){hint.hidden=false;hint.textContent='角色載入或播放發生錯誤，請檢查連線後重新整理。';}
  }
  if(e.source===control.contentWindow&&e.data?.type==='shiori:control-state'){
