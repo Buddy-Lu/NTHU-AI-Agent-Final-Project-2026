@@ -103,4 +103,31 @@ const dots = parseLine('...');
 assert.ok(dots.pause); assert.equal(dots.text, '');
 assert.ok(parseLine('[smug] (slow) …').pause);
 assert.equal(parseLine('Wait... what?').pause, false);
+// Exercise the real streaming parser/output queue with protocol tokens, not canned character dialogue.
+const { talk } = await import('./voice.mjs');
+const output = [0, 1, 2].map(i => `[smug] (flat) token-${i}. !laugh`).join('\n');
+const model = { messages: { stream: () => ({
+  async *[Symbol.asyncIterator]() { yield { type: 'content_block_delta', delta: { type: 'text_delta', text: output } }; },
+  finalMessage: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: output }] }),
+}) } };
+const delivered = [], history = [];
+const quietLog = console.log;
+try {
+  console.log = () => {};
+  await talk('stream parser check', { client: model, guard: async () => true, card: { id: 'sol', tier: 'B', fast: true },
+    maxSpokenLines: 1, history, send: async body => delivered.push(body) });
+  assert.equal(delivered.filter(b => b.text).length, 1);
+  assert.equal(delivered.find(b => b.text).text, 'token-0.');
+  assert.ok(!delivered.some(b => b.sfx));
+  assert.deepEqual(delivered.at(-1).board, [{ action: 'place' }], 'limited output still places the card if the model omits the tag');
+  assert.ok(!history.at(-1).content[0].text.includes('token-1'));
+  assert.ok(!history.at(-1).content[0].text.includes('!laugh'));
+  const blocked = [];
+  await talk('stream parser check', { client: model, guard: async () => false, card: { id: 'sol', tier: 'B', fast: true },
+    maxSpokenLines: 1, send: async body => blocked.push(body) });
+  assert.ok(!blocked.some(b => b.text));
+  assert.deepEqual(blocked.at(-1).board, [{ action: 'place' }]);
+  await assert.rejects(talk('delivery error check', { client: model, guard: async () => true,
+    maxSpokenLines: 1, send: async () => { throw new Error('delivery unavailable'); } }), /delivery unavailable/);
+} finally { console.log = quietLog; }
 console.log('voice ok');

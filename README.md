@@ -53,10 +53,30 @@ The environment setting above applies only to that PowerShell session. For the c
 
 Generating new dialogue with `agent/voice.mjs` or `tests/show.mjs` still requires an Anthropic API key. **`--dry` skips speech playback but still calls the LLM.**
 
+## Control Room
+
+Restart the avatar server after updating, then open <http://localhost:8080/control.html> alongside the Live2D and tier board pages. The control room shows the current segment, card, completed-card count, generation/playback state, and chat countdown. Start the show using the existing Director command, for example:
+
+```
+node director/director.mjs astra sol mistral qwen kimi
+```
+
+This runs five real LLM-driven cards across two segments. The usual Anthropic key and TTS configuration are required. There is no preset-dialogue demo mode. `--dry` still calls the LLM, but runs without the avatar server or interactive control room.
+
+**加速本段** lets the current generated/queued turn finish, then ranks the remaining cards in that segment with at most one LLM-generated line each. It skips unstarted chat reactions and tangents, settles flip cards in their final tier, and returns to normal pacing in the next segment. A chat wait already in progress finishes before the command applies. The UI distinguishes a pending request from active acceleration.
+
+The server accepts one active Director. Old-segment commands are refused; duplicate requests do not queue extra work. Progress updates after playback completes. Playback timeout or delivery errors stop the show; a missing Director heartbeat disables controls after 20 seconds. The control page reconnects and receives the latest state when refreshed.
+
+For Windows testing, `TTS_ENGINE=sapi` can replace the GPU voice while the LLM and Guard remain live. It changes the voice engine only.
+
 ## Checks
 
 ```
 node avatar/catalog.check.mjs
 node agent/voice.check.mjs
 node avatar/tts.check.mjs
+node director/director.check.mjs
+node director/control.check.mjs
 ```
+
+The control checks exercise scheduling, final board state, stale/duplicate commands and HTTP/SSE without calling models or synthesizing character dialogue.

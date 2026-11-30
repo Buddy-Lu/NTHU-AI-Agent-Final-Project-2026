@@ -22,6 +22,7 @@ import { extname, join, normalize } from 'node:path';
 import { TOOLS, validate } from './catalog.mjs';
 import { synth, engineName, warmup } from './tts.mjs';
 import { createBoard, playMoves, ACTIONS } from './board.mjs';
+import { createControlRoutes } from '../director/control.mjs';
 
 const root = import.meta.dirname;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.moc3': 'application/octet-stream' };
@@ -58,8 +59,10 @@ async function readBody(req) {
   return JSON.parse(s);
 }
 
-createServer(async (req, res) => {
+const control = createControlRoutes({ readBody, json });
+const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (await control.handle(req, res, url.pathname)) return;
 
   if (url.pathname === '/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
@@ -193,3 +196,4 @@ createServer(async (req, res) => {
     res.writeHead(404).end('not found');
   }
 }).listen(port, '127.0.0.1', () => { console.log(`http://localhost:${port}/`); warmup(); });
+server.on('close', () => control.close());
