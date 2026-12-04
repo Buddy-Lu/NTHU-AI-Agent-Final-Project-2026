@@ -1,0 +1,192 @@
+{
+  "date": "2026-12-04",
+  "hardware": "AMD Radeon AI PRO R9700 (gfx1201, 32 GiB)",
+  "gpu_uuid": "GPU-61f3b411f53b6899",
+  "max_visible_gpus": 1,
+  "model": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+  "fix": "MIOPEN_FIND_MODE=FAST before Torch import, persistent writable MIOpen caches",
+  "sentence_segmentation": false,
+  "method": "Same 44-character text, happy instruction and torch seed 1234, whole-utterance synthesis after warmup; separate fresh-process same-code decoder comparisons at multiple lengths. No model or sampling changes. Times exclude transport unless stated.",
+  "baseline_phases": [
+    {
+      "phase": "generate",
+      "seconds": 2.357019699178636,
+      "frames": 10
+    },
+    {
+      "phase": "decode",
+      "seconds": 4.403614520095289,
+      "audio_seconds": 0.8
+    },
+    {
+      "phase": "generate",
+      "seconds": 1.6830651424825191,
+      "frames": 36
+    },
+    {
+      "phase": "decode",
+      "seconds": 12.644871631637216,
+      "audio_seconds": 2.88
+    },
+    {
+      "phase": "generate",
+      "seconds": 1.8056910401210189,
+      "frames": 36
+    },
+    {
+      "phase": "decode",
+      "seconds": 0.42702879570424557,
+      "audio_seconds": 2.88
+    }
+  ],
+  "decoder_default": [
+    {
+      "find_mode": "default",
+      "frames": 36,
+      "seconds": 5.011718757450581,
+      "audio_seconds": 2.88
+    },
+    {
+      "find_mode": "default",
+      "frames": 53,
+      "seconds": 18.468041414394975,
+      "audio_seconds": 4.24
+    },
+    {
+      "find_mode": "default",
+      "frames": 113,
+      "seconds": 38.856093727983534,
+      "audio_seconds": 9.04
+    },
+    {
+      "find_mode": "default",
+      "frames": 217,
+      "seconds": 21.7827091794461,
+      "audio_seconds": 17.36
+    }
+  ],
+  "decoder_fast": [
+    {
+      "find_mode": "FAST",
+      "frames": 36,
+      "seconds": 1.4080050475895405,
+      "audio_seconds": 2.88,
+      "max_abs_error": 0.00244140625,
+      "snr_db": 60.63308238983154
+    },
+    {
+      "find_mode": "FAST",
+      "frames": 53,
+      "seconds": 0.08458059467375278,
+      "audio_seconds": 4.24,
+      "max_abs_error": 0.0037841796875,
+      "snr_db": 58.79023551940918
+    },
+    {
+      "find_mode": "FAST",
+      "frames": 113,
+      "seconds": 0.10307543724775314,
+      "audio_seconds": 9.04,
+      "max_abs_error": 0.0018310546875,
+      "snr_db": 61.30913734436035
+    },
+    {
+      "find_mode": "FAST",
+      "frames": 217,
+      "seconds": 0.1331958519294858,
+      "audio_seconds": 17.36,
+      "max_abs_error": 0.0035400390625,
+      "snr_db": 60.40299892425537
+    }
+  ],
+  "whole_utterance_fast": [
+    {
+      "name": "same-seed",
+      "text": "Okay chat I have something to tell you today",
+      "style": "happy",
+      "text_characters": 44,
+      "wall_seconds": 1.86940723285079,
+      "token_generation_ms": 1654,
+      "decode_ms": 209,
+      "audio_frames": 36,
+      "audio_seconds": 2.88,
+      "rtf": 0.648,
+      "peak": 0.48828125,
+      "rms": 0.0728153171756401,
+      "baseline_wav_max_abs_error": 0.001190185546875,
+      "baseline_wav_snr_db": 58.6117046698967
+    },
+    {
+      "name": "long-happy",
+      "text": "Okay chat, today we are going to look at the latest news and talk about what it means for everyone. I have something interesting to share with you, so stay with me while we work through the details together.",
+      "style": "happy",
+      "text_characters": 207,
+      "wall_seconds": 7.4167205253615975,
+      "token_generation_ms": 7192,
+      "decode_ms": 214,
+      "audio_frames": 154,
+      "audio_seconds": 12.32,
+      "rtf": 0.602,
+      "peak": 0.52099609375,
+      "rms": 0.07448025973720614
+    },
+    {
+      "name": "sad",
+      "text": "I thought we would have more time together, but I am still glad you came today.",
+      "style": "sad",
+      "text_characters": 79,
+      "wall_seconds": 2.9330074470490217,
+      "token_generation_ms": 2736,
+      "decode_ms": 193,
+      "audio_frames": 61,
+      "audio_seconds": 4.88,
+      "rtf": 0.601,
+      "peak": 0.52978515625,
+      "rms": 0.07774359950709252
+    }
+  ],
+  "transport": {
+    "health": {
+      "ok": true,
+      "mode": "qwen",
+      "gpu_uuid": "GPU-61f3b411f53b6899",
+      "visible_gpus": 1,
+      "lease_deadline": 1796425337.5227597,
+      "idle_exit_seconds": 600,
+      "clone_style_supported": true,
+      "voices": [
+        "shiori"
+      ],
+      "model": "1.7B-CustomVoice",
+      "miopen_find_mode": "FAST",
+      "speaker_sha256": "cd3e21b89b7af0745fa41899693f3415592904e563865282abe97aff60a533e2"
+    },
+    "results": [
+      {
+        "name": "happy",
+        "text_characters": 44,
+        "style": "happy",
+        "audio_ms": 3760,
+        "generation_ms": 2429,
+        "round_trip_ms": 3995,
+        "audio_bytes": 180524
+      },
+      {
+        "name": "long",
+        "text_characters": 207,
+        "style": "happy",
+        "audio_ms": 12640,
+        "generation_ms": 7529,
+        "round_trip_ms": 9838,
+        "audio_bytes": 606764
+      }
+    ]
+  },
+  "validation": {
+    "local_python": "20 tests, 4 skipped",
+    "node_school": "4 tests passed",
+    "remote_python": "14 tests, 1 skipped",
+    "numeric_comparison": "Same audio codes, FP16 solver change; see SNR and maximum error per length",
+    "style_scope": "happy and sad passed into the instructed synthesis path; listening quality is subjective"
+  }
+}

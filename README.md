@@ -26,9 +26,8 @@ npm install
 echo ANTHROPIC_API_KEY=sk-ant-... > .env
 ```
 
-1. Start Shiori's voice (Qwen3-TTS in Google Colab): follow [`avatar/COLAB.md`](avatar/COLAB.md). Set `TTS_ENGINE=sapi` to skip Colab and use the Windows voice.
-   For the optional course JupyterHub GPU connection (`TTS_ENGINE=school`), see [`avatar/SCHOOL.md`](avatar/SCHOOL.md).
-2. Start the avatar: `node avatar/serve.mjs`, then open http://localhost:8080 and click **啟用聲音**. The model, tier board, chat and controls are all on this page.
+1. Start Shiori's voice on the school GPU: follow [`avatar/SCHOOL.md`](avatar/SCHOOL.md). It loads CustomVoice with the saved Shiori speaker in `avatar/voice/`; each line accepts a delivery style and no Base preprocessing is needed. The earlier Colab setup remains documented in [`avatar/COLAB.md`](avatar/COLAB.md).
+2. Start the prepared school-backed avatar: `node avatar/start-school.mjs`, then open http://localhost:8080 and click **啟用聲音**. This loads the private `.env` and checks the remote service before starting. The model, tier board, chat and controls are all on this page.
 3. Make her talk:
    ```
    node agent/voice.mjs "rant about Grok 4.7"

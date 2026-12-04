@@ -93,7 +93,7 @@ try:
   content=response.read(8*1024*1024+1)
   if len(content)>8*1024*1024: raise ValueError('Audio limit exceeded')
   if data:
-   result={'ok':True,'audio':base64.b64encode(content).decode(),'mode':response.headers.get('X-Shiori-Mode'),'clone_style_supported':False}
+   result={'ok':True,'audio':base64.b64encode(content).decode(),'mode':response.headers.get('X-Shiori-Mode'),'clone_style_supported':response.headers.get('X-Shiori-Clone-Style-Supported','false').lower()=='true','generation_ms':int(response.headers.get('X-Shiori-Generation-Ms','0'))}
   else: result=json.loads(content)
 except FileNotFoundError: result={'ok':False,'error':'Remote service.token is missing; prepare the school TTS service first.'}
 except urllib.error.HTTPError as error: result={'ok':False,'error':'Remote TTS returned HTTP '+str(error.code)+'. Check the service log.'}
@@ -148,8 +148,8 @@ def validate_request(request):
         if not isinstance(text, str) or not text.strip() or len(text) > 500:
             raise ConnectionError('Speech text must contain 1-500 characters.')
         if request.get('voice', 'shiori') != 'shiori':
-            raise ConnectionError('The school Base model currently supports only voice=shiori.')
-        if not isinstance(request.get('style', ''), str) or len(request.get('style', '')) > 500:
+            raise ConnectionError('The school service supports only voice=shiori.')
+        if not isinstance(request.get('style', ''), str) or len(request.get('style', '')) > 200:
             raise ConnectionError('Invalid speech style.')
 
 

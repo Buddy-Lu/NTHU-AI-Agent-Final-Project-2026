@@ -1,0 +1,69 @@
+{
+  "health": {
+    "ok": true,
+    "mode": "qwen",
+    "gpu_uuid": "GPU-61f3b411f53b6899",
+    "visible_gpus": 1,
+    "lease_deadline": 1796425337.5227597,
+    "idle_exit_seconds": 600,
+    "clone_style_supported": true,
+    "voices": [
+      "shiori"
+    ],
+    "model": "1.7B-CustomVoice",
+    "speaker_sha256": "cd3e21b89b7af0745fa41899693f3415592904e563865282abe97aff60a533e2"
+  },
+  "results": [
+    {
+      "name": "calm",
+      "style": "calm, soft and reassuring",
+      "audio_ms": 2400,
+      "generation_ms": 12080,
+      "round_trip_ms": 13734,
+      "bytes": 115244,
+      "sha256": "c4122431dd29dca5cb0b279c09ae2b282726043a9fdebc4bccfc73cff91587a2"
+    },
+    {
+      "name": "angry",
+      "style": "angry, sharp and emphatic",
+      "audio_ms": 3360,
+      "generation_ms": 16880,
+      "round_trip_ms": 18967,
+      "bytes": 161324,
+      "sha256": "d1610289436af82eb5a73db1768788580b4ab34d0bc5cfd843587d7ac0d22c7a"
+    }
+  ],
+  "llm_to_avatar": [
+    {
+      "body": {
+        "text": "Hi chat it is me Shiori and I am online",
+        "style": "cheerful and bright",
+        "cmds": [
+          {
+            "tool": "avatar_express",
+            "args": {
+              "emotion": "happy"
+            }
+          }
+        ],
+        "pause_ms": 600
+      },
+      "ms": 3520,
+      "readyAt": 1796340415773,
+      "type": "audio/wav",
+      "bytes": 169004
+    }
+  ],
+  "server": "Server 1",
+  "hub": "http://140.114.84.178:8085",
+  "deployment_directory": "~/shiori-tts-customvoice-20261204",
+  "checked_at": "2026-12-04T07:29:45.095228+08:00",
+  "precomputed_speaker": {
+    "project_file": "avatar/voice/shiori.safetensors",
+    "dimensions": 2048,
+    "bytes": 8280,
+    "extraction_device": "cpu"
+  },
+  "flow": "LLM text/style -> school CustomVoice + saved speaker -> WAV -> avatar playback",
+  "playback_acknowledged": true
+}

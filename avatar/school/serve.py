@@ -1,10 +1,11 @@
 """School-side PCM16 voice service. Bind loopback only; GPU use is explicit and policy checked.
 
 --fixture AUDIO.wav is a recorded-audio transport test and never imports torch.
-Otherwise use --gpu-uuid GPU-... for the prepared Qwen Base model.
+Otherwise use --gpu-uuid GPU-... for CustomVoice with a precomputed speaker tensor.
 """
 import argparse
 import fcntl
+import faulthandler
 import hmac
 import io
 import json
@@ -41,11 +42,16 @@ def main():
     parser.add_argument('--lease-hours', type=float, default=72)
     parser.add_argument('--port', type=int, default=8091)
     parser.add_argument('--check-only', action='store_true')
+    parser.add_argument('--model-dir', type=Path, default=ROOT / 'models/customvoice')
+    parser.add_argument('--speaker', type=Path, default=ROOT / 'voice/shiori.safetensors')
     args = parser.parse_args()
     if not 0 < args.lease_hours <= 72:
         parser.error('lease hours must be > 0 and <= 72')
     mode = 'fixture' if args.fixture else 'qwen'
     if mode == 'qwen':
+        # Validate the portable voice before allocating any GPU memory.
+        from voice import voice_manifest
+        manifest = voice_manifest(args.speaker)
         check = gpu_preflight(args.gpu_uuid)
         print(json.dumps(check), flush=True)
         if args.check_only:
@@ -74,36 +80,51 @@ def main():
         with wave.open(io.BytesIO(fixture), 'rb') as audio:
             if audio.getsampwidth() != 2 or audio.getnchannels() not in (1, 2):
                 raise SystemExit('Fixture must be a PCM16 WAV file')
-        generate = lambda text: fixture
+        generate = lambda text, style='': fixture
     else:
+        faulthandler.enable()
+        faulthandler.register(signal.SIGUSR1)
+        # An unsuccessful load must release the GPU rather than hang all day.
+        faulthandler.dump_traceback_later(180, exit=True)
         os.environ['ROCR_VISIBLE_DEVICES'] = args.gpu_uuid
+        os.environ.setdefault('HSA_ENABLE_SDMA', '0')
+        # New audio lengths otherwise spend seconds in MIOpen's find path.
+        # Set before importing Torch/initializing MIOpen, including direct launches.
+        os.environ.setdefault('MIOPEN_FIND_MODE', 'FAST')
+        for key, directory in [('MIOPEN_USER_DB_PATH', 'miopen-db'),
+                               ('MIOPEN_CUSTOM_CACHE_DIR', 'miopen-kernels')]:
+            cache = Path(os.environ.setdefault(key, str(ROOT / 'runtime-cache' / directory)))
+            cache.mkdir(parents=True, exist_ok=True)
         for key in ['HIP_VISIBLE_DEVICES', 'CUDA_VISIBLE_DEVICES', 'GPU_DEVICE_ORDINAL']:
             os.environ.pop(key, None)
         os.environ.update(HF_HOME=str(ROOT / 'hf-cache'), HF_HUB_OFFLINE='1', TOKENIZERS_PARALLELISM='false',
                           OMP_NUM_THREADS='4', OPENBLAS_NUM_THREADS='4')
         import torch
-        import soundfile as sf
-        from qwen_tts import Qwen3TTSModel
+        from voice import CustomVoice
         if not torch.version.hip or torch.cuda.device_count() != 1:
             raise SystemExit('Expected a ROCm build with exactly one visible GPU')
         torch.set_num_threads(4)
-        print('Loading cached Qwen Base on one selected GPU', flush=True)
-        model = Qwen3TTSModel.from_pretrained(str(ROOT / 'models/base'), device_map='cuda:0',
-                                            dtype=torch.bfloat16, attn_implementation='sdpa')
-        clone = model.create_voice_clone_prompt(ref_audio=str(ROOT / 'shiori_ref.ogg'),
-                  ref_text="Okay chat, today we are looking at Elon Musk's flying car.")
-
-        def generate(text):
-            with torch.inference_mode():
-                audio, rate = model.generate_voice_clone(text=text, language='English',
-                                                        voice_clone_prompt=clone, max_new_tokens=2048)
-            buffer = io.BytesIO()
-            sf.write(buffer, audio[0], rate, format='WAV', subtype='PCM_16')
-            return buffer.getvalue()
+        print(json.dumps(dict(event='inference_config', torch=torch.__version__,
+            hip=torch.version.hip, gpu_arch=torch.cuda.get_device_properties(0).gcnArchName,
+            miopen_find_mode=os.environ['MIOPEN_FIND_MODE'], attention='sdpa')), flush=True)
+        print('Loading cached 1.7B CustomVoice and saved Shiori speaker on one GPU', flush=True)
+        # Match the already validated Colab generator precision. Casting the
+        # BF16 checkpoint on CPU also materializes independent host tensors.
+        model = CustomVoice(args.model_dir, args.speaker, dtype=torch.float16)
+        generate = model.synthesize
+        print('Warming up CustomVoice', flush=True)
+        warmup_started = time.monotonic()
+        generate('Hi chat.', 'calm and conversational')
+        faulthandler.cancel_dump_traceback_later()
+        print(f'Warmup complete in {time.monotonic()-warmup_started:.2f} s', flush=True)
 
     activity = {'active': False, 'last_finished': time.time()}
     server.state = dict(token=token, mode=mode, deadline=deadline, gpu_uuid=args.gpu_uuid,
-                        generate=generate, activity=activity, job_lock=threading.Lock())
+                        generate=generate, activity=activity, job_lock=threading.Lock(),
+                        clone_style_supported=not args.fixture,
+                        metrics=(lambda: model.last_metrics) if not args.fixture else dict,
+                        miopen_find_mode=os.environ.get('MIOPEN_FIND_MODE') if not args.fixture else None,
+                        speaker_sha256=manifest['tensor_sha256'] if not args.fixture else None)
 
     def stop(reason):
         print('Stopping and releasing resources: ' + reason, flush=True)
@@ -141,7 +162,10 @@ class Handler(BaseHTTPRequestHandler):
         state = self.server.state
         data = json.dumps(dict(ok=True, mode=state['mode'], gpu_uuid=state['gpu_uuid'],
             visible_gpus=1 if state['mode'] == 'qwen' else 0, lease_deadline=state['deadline'],
-            idle_exit_seconds=600, clone_style_supported=False, voices=['shiori'])).encode()
+            idle_exit_seconds=600, clone_style_supported=state['clone_style_supported'], voices=['shiori'],
+            model='1.7B-CustomVoice' if state['mode']=='qwen' else None,
+            miopen_find_mode=state.get('miopen_find_mode'),
+            speaker_sha256=state['speaker_sha256'])).encode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(data)))
@@ -168,13 +192,23 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(text, str) or not text.strip() or len(text) > 500:
                 return self.send_error(400, 'text must be 1-500 characters')
             if body.get('voice', 'shiori') != 'shiori':
-                return self.send_error(400, 'Only the Shiori Base clone is configured')
+                return self.send_error(400, 'Only the saved Shiori speaker is configured')
+            style = body.get('style', '')
+            if not isinstance(style, str) or len(style) > 200:
+                return self.send_error(400, 'style must be a string of at most 200 characters')
             state['activity']['active'] = True
-            data = state['generate'](text)
+            started = time.monotonic()
+            data = state['generate'](text, style)
+            generation_ms = round((time.monotonic()-started)*1000)
+            print(json.dumps(dict(event='synthesized', text_characters=len(text),
+                style=style, generation_ms=generation_ms, audio_bytes=len(data),
+                **state.get('metrics', dict)())), flush=True)
             self.send_response(200)
             self.send_header('Content-Type', 'audio/wav')
             self.send_header('Content-Length', str(len(data)))
             self.send_header('X-Shiori-Mode', state['mode'])
+            self.send_header('X-Shiori-Clone-Style-Supported', str(state['clone_style_supported']).lower())
+            self.send_header('X-Shiori-Generation-Ms', str(generation_ms))
             self.end_headers()
             self.wfile.write(data)
         except (ValueError, TypeError):

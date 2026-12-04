@@ -1,0 +1,13 @@
+Saved Shiori speaker identity
+
+shiori.safetensors contains the 2048-dimensional float32 ref_spk_embedding.
+shiori.json records the source reference hash, tensor hash and pinned model revisions.
+The source is the existing shiori_ref.ogg in this directory.
+
+Created once on CPU with avatar/school/export_voice.py. CustomVoice inference
+loads this tensor directly; it does not load Base or extract the reference again.
+Keep the tensor and its JSON manifest together. Re-export if you change the
+reference voice or deliberately migrate to an incompatible model/version.
+
+Example (on a machine with the Base weights already downloaded):
+python export_voice.py --base-model models/base --reference shiori_ref.ogg --output voice/shiori.safetensors
