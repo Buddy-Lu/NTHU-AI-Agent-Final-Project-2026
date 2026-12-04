@@ -5,6 +5,8 @@
 // TTS_ENGINE=sapi: Windows built-in voice through PowerShell. Robotic, offline.
 // TTS_ENGINE=mac: macOS built-in `say` voice (MAC_VOICE, default Samantha). Robotic, offline.
 // TTS_ENGINE=edge: Edge read-aloud voice via npm msedge-tts. Opt-in only.
+// TTS_ENGINE=school: Qwen3-TTS on the course JupyterHub server; see SCHOOL.md.
+import { schoolSynth } from './school.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { readFile, rm } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -151,6 +153,7 @@ let engine = process.env.TTS_ENGINE || 'colab';
 // style: how to say it ("screaming furiously", "flat and bored"). voice: overrides QWEN_VOICE for this line.
 // Only the Qwen engine uses them.
 export async function synth(text, style = '', voice = '') {
+  if (engine === 'school') return schoolSynth(text, style, voice);
   if (engine === 'colab') {
     try { return await colabSynth(text, style, voice); }
     catch (e) { console.warn(`tts: Colab failed (${e.message}), using Windows SAPI for this line`); return sapiSynth(text); }
