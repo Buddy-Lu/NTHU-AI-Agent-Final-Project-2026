@@ -28,9 +28,9 @@ assert.match(siri.turns[2].note, /siri sets timers/);
 assert.match(siri.turns[2].note, /move Siri \(iOS 27\) to D tier/);
 assert.match(siri.turns[3].note, /D: Siri \(iOS 27\)/);
 assert.ok(siri.turns.every(t => t.history === siri.turns[0].history), 'one memory for the whole show');
-// every turn waits for the gate, and chat comes only after the rant's clips ended
+// The first turn waits for any existing audio; each turn then drains before continuing.
 assert.deepEqual(siri.events, ['gate', 'talk', 'gate', 'talk', 'gate', `sleep ${PAUSE_MS}`, 'backseater', 'troll',
-  'gate', 'talk', 'gate', 'talk', 'gate', 'talk', 'gate']);
+  'talk', 'gate', 'talk', 'gate', 'talk', 'gate']);
 
 // a quiet card tells a story
 const suno = await show(['suno']);

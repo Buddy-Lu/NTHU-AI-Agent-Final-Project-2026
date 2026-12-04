@@ -139,8 +139,7 @@ export function chunks(text, max = 25) {
   return out.map(s => s.trim()).filter(Boolean);
 }
 
-const client = new Anthropic();
-const guardLine = createGuard({ client });
+let defaultClient;
 
 // Silence before a clip, in ms. Tune by ear. Every clip already has ~0.3 s of silence around its speech, so line: 0 is a normal gap.
 //   turn: a breath before a new turn   line: between two lines   beat: a "..." line   toLaugh/afterLaugh: around a laugh
@@ -151,7 +150,7 @@ async function say(body, record) {
   const t = Date.now();
   const r = await fetch(`${AVATAR}/say`, { method: 'POST', body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) return console.error(`  /say ${r.status}: ${j.error}`);
+  if (!r.ok) throw new Error(`/say ${r.status}: ${j.error || 'speech delivery failed'}`);
   if (!j.id) return;
   console.log(`  -> ${body.sfx || j.engine}: ${j.ms} ms of audio in ${Date.now() - t} ms`);
   if (record) {   // fetch the clip now: the server drops it after 2 minutes
@@ -165,7 +164,11 @@ async function say(body, record) {
 // record: an array that collects every clip (see say()), for tests/show.mjs --record.
 // guard: the bigotry filter. A blocked line is not spoken or subtitled.
 // card: { id, tier, fast } puts that card in her hands for this turn; it ends up in that tier even if she forgets !place.
-export async function talk(prompt, { dry = false, history = [], record, guard = guardLine, card } = {}) {
+export async function talk(prompt, { dry = false, history = [], record, guard, card,
+  maxSpokenLines = Infinity, client, send = say } = {}) {
+  if (maxSpokenLines !== Infinity && (!Number.isInteger(maxSpokenLines) || maxSpokenLines < 1)) throw new Error('maxSpokenLines must be a positive integer');
+  client ??= defaultClient ??= new Anthropic();
+  guard ??= createGuard({ client });
   if (card) prompt = `${prompt}\n${boardNote(card.tier, card.fast)}`;
   const stream = client.messages.stream({
     model: process.env.VOICE_MODEL || 'claude-sonnet-5-5',   // her writing; Haiku was too flat for comedy
@@ -179,21 +182,28 @@ export async function talk(prompt, { dry = false, history = [], record, guard = 
   let buf = '', effects = new Set(), sent = Promise.resolve();
   let pause = PAUSE.turn;   // silence before the next clip; the page waits it out
   const turn = { lines: 0, style: '', base: '', mood: '', swung: false, laughed: false };
+  let spokenLines = 0;
+  const acceptedRaw = [];
   // ok: the guard's verdict on the line this clip belongs to. It is asked for as soon as the line is written,
   // so the check runs while earlier clips are synthesized.
   // The board still moves when a line is blocked.
   const post = (body, ok = true) => { sent = sent.then(async () => {
     const out = await ok ? body : body.board && { text: '', board: body.board };
-    if (out && !dry) await say(out, record);
-  }); };
+    if (out && !dry) await send(out, record);
+  }); sent.catch(() => {}); }; // Observe early delivery errors while the model is still streaming.
   // board moves travel with the clips, so they happen when she is heard to make them
   let placed = false;
   if (card) post({ text: '', board: [{ action: 'arm', card: card.id, tier: card.tier }] });
   const spoken = [];
   let lastOk = true;
   const emit = raw => {
-    if (!raw.trim()) return;
-    const p = steady(parseLine(raw, effects, turn.base), turn);
+    if (!raw.trim() || spokenLines >= maxSpokenLines) return;
+    const parsed = parseLine(raw, effects, turn.base);
+    if (maxSpokenLines !== Infinity && !parsed.text) return;
+    const p = steady(parsed, turn);
+    if (p.text) spokenLines++;
+    if (maxSpokenLines !== Infinity) p.laugh = false;
+    acceptedRaw.push(maxSpokenLines === Infinity ? raw : raw.replace(/!laugh\b/g, '').trim());
     effects = p.effects;
     if (!lines.length) console.log(`  (first line after ${Date.now() - t0} ms)`);
     lines.push(p);
@@ -242,7 +252,8 @@ export async function talk(prompt, { dry = false, history = [], record, guard = 
   }
   const msg = await stream.finalMessage();
   if (msg.stop_reason === 'refusal') console.error('voice: refused', msg.stop_details);
-  else history.push({ role: 'user', content: prompt }, { role: 'assistant', content: msg.content });
+  else if (maxSpokenLines === Infinity || acceptedRaw.length) history.push({ role: 'user', content: prompt },
+    { role: 'assistant', content: maxSpokenLines === Infinity ? msg.content : [{ type: 'text', text: acceptedRaw.join('\n') }] });
   await sent;
   return lines;
 }

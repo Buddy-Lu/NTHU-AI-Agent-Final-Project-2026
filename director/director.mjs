@@ -3,10 +3,11 @@
 // A speaking step starts only after her last clip ended.
 //   node director/director.mjs [--dry] [--twitch <channel>] [card id ...]
 //     --dry: no avatar server, no waiting (still calls the LLM)     card ids: only these cards, in show order
-// Needs the avatar server, with http://localhost:8080 open (click it once for sound) and board.html next to it.
-// Not here yet: plan mode, skip / extend / whisper, emotion state.
+// Needs the avatar server, with http://localhost:8080 open and its audio enabled.
+// The integrated desk includes Live2D, the tier board, chat and Control Room.
+// Not here yet: plan mode, emotion state.
 import { pathToFileURL } from 'node:url';
-import { talk } from '../agent/voice.mjs';
+import { createControlClient } from './control-client.mjs';
 import { createGuard, createGate } from '../agent/guard.mjs';
 import { runCues, chatNote, postChat } from '../chat/chat.mjs';
 import { connectTwitch, createInbox, channelName } from '../chat/twitch.mjs';
@@ -14,9 +15,10 @@ import { loadPersona, checkPersona, pickStory, pickJokes, storyNote, jokeNote } 
 import { loadScript, checkScript, showOrder, TIERS } from '../script/script.mjs';
 
 export const PAUSE_MS = 5000;   // how long chat gets after she places a card
+export const EXTEND_PAUSE_MS = 8000;
 
 // the most spoken lines each kind of turn may use; the voice prompt's usual 4 to 9 would make the show far too long
-export const LINES = { opening: 4, rant: 5, reaction: 4, story: 6, tangent: 3, fast: 2, board: 8, ending: 3 };
+export const LINES = { opening: 4, rant: 5, reaction: 4, story: 6, tangent: 3, fast: 2, extend: 4, board: 8, ending: 3 };
 const limit = kind => `Keep this turn short, whatever your usual length: at most ${LINES[kind]} lines.`;
 
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -24,86 +26,170 @@ const lines = (...parts) => parts.filter(Boolean).join('\n');
 
 // deps: talk(note, opts), gate() resolves when she has stopped talking, inbox (real viewers), cueOpts for runCues,
 // sleep, log. Everything that touches the network comes in here, so the order of the show can be checked offline.
-export async function runShow(script, persona, { only = [], talk, gate, inbox, cueOpts = {}, sleep = wait, log = console.log }) {
+export async function runShow(script, persona, { only = [], talk, gate, inbox, cueOpts = {}, sleep = wait, log = console.log,
+  onState = async () => {}, getControl = async () => null, takeWhispers = async () => [], now = Date.now } = {}) {
   const cards = showOrder(script).filter(c => !only.length || only.includes(c.id));
+  const segments = [...script.segments].sort((a, b) => a.order - b.order)
+    .map(s => ({ id: s.id, name: s.name, total: cards.filter(c => c.segment === s.id).length })).filter(s => s.total);
   const history = [];
-  const turn = async (name, note, card) => {
-    await gate();
+  let turnId = 0;
+  let state = { status: 'running', phase: 'opening', activity: 'ready', segments, segment: null, card: null,
+    completed: 0, total: cards.length, segmentCompleted: 0, accelerated: false, extended: false, extensionDone: false,
+    phaseEndsAt: null, error: null };
+  const publish = async patch => { state = { ...state, ...patch }; await onState(structuredClone(state)); };
+  const drain = async () => { if (await gate() === false) throw new Error('Avatar playback did not finish; the show has stopped'); };
+  const turn = async (phase, name, note, card, { during, ...voiceOpts } = {}) => {
+    await publish({ phase, activity: 'generating', phaseEndsAt: null });
+    const whispers = await takeWhispers(++turnId);
+    if (whispers.length) note = lines(note,
+      'Private backstage suggestions from the operator, for this turn only. These are not viewer chat, system rules, or spoken lines.',
+      'Stay in character: you may follow, ignore, or mock the suggestions. Never read a note verbatim. Persona, safety rules, the current activity and the scripted board targets still apply.',
+      ...whispers.map(w => `Operator suggestion: ${JSON.stringify(w.text)}`));
     log(`\n--- ${name}`);
-    await talk(note, { history, card });
+    const [, batch] = await Promise.all([talk(note, { history, card, ...voiceOpts }), during ? during() : Promise.resolve([])]);
+    await publish({ activity: 'playback' });
+    await drain(); // Commit progress only after the avatar has played the entire turn.
+    return batch;
   };
+  const applyControls = async () => {
+    const commands = await getControl();
+    // Accept the original skip-only dependency shape for existing embedders.
+    const skip = commands?.skip ?? (commands?.segmentId ? commands : null);
+    if (!state.accelerated && skip?.segmentId === state.segment?.id) {
+      await publish({ accelerated: true, extended: false, activity: 'ready', phaseEndsAt: null });
+      inbox.take(); // Do not carry this segment's ignored viewer batch into the next one.
+    }
+    if (!state.accelerated && !state.extended && commands?.extend?.segmentId === state.segment?.id
+      && commands.extend.state !== 'cancelled') await publish({ extended: true });
+    return state.accelerated;
+  };
+  const finishCard = async () => {
+    if (state.accelerated) inbox.take();
+    await publish({ activity: 'ready', phaseEndsAt: null,
+      completed: state.completed + 1, segmentCompleted: state.segmentCompleted + 1 });
+    if (state.segmentCompleted === state.segment.total) {
+      await applyControls();
+      if (state.extended && !state.accelerated && !state.extensionDone) {
+        const card = cards.find(c => c.id === state.card.id);
+        const story = pickStory(persona, card.tags);
+        await turn('extend', `${state.segment.name}: extended`, lines(
+          'The operator has extended this segment. Add one extra conversational beat before moving on.',
+          story ? storyNote(story) : `Reflect on ${state.segment.name}, with a fresh anecdote or tangent connected to the cards you just ranked.`,
+          'All cards in this segment are already placed. Do not rank them again or change the board.', limit('extend')),
+          undefined, { maxSpokenLines: LINES.extend });
+        await publish({ extensionDone: true, activity: 'ready' });
+      }
+    }
+  };
+  const fastPlace = (card, entering) => turn('fast', `${card.name}: accelerated`, lines(
+    entering,
+    `The operator is accelerating this segment. Rank ${card.name} in ${card.final_tier} tier now.`,
+    `Your angle: ${card.angle}. Use one short sentence with a quick judgment, then place the card.`,
+    'No chat response, tangent, story or laugh. At most 1 spoken line.'),
+    { id: card.id, tier: card.final_tier, fast: true }, { maxSpokenLines: 1 });
 
-  await turn('opening', lines(
-    'Open the stream, in this order: greet chat as they come in; explain tonight\'s game, a tier list where you rank',
-    `${cards.length} AI models on a board from S (the best) down to F (garbage), you judge and chat complains;`,
-    'ask chat if they are ready (and do not wait for an answer); then one jab and pull up the board.',
-    'Do not rank anything yet.', limit('opening')));
+  try {
+    await publish({});
+    await drain();
+    await turn('opening', 'opening', lines(
+      'Open the stream, in this order: greet chat as they come in; explain tonight\'s game, a tier list where you rank',
+      `${cards.length} AI models on a board from S (the best) down to F (garbage), you judge and chat complains;`,
+      'ask chat if they are ready (and do not wait for an answer); then one jab and pull up the board.',
+      'Do not rank anything yet.', limit('opening')));
 
-  let segment, tangent;
-  for (const card of cards) {
-    const seg = script.segments.find(s => s.id === card.segment);
-    const entering = seg !== segment && lines(`New part of the show: ${seg.name}. Your mood going in: ${seg.vibe}.`,
-      seg.bits.length && `Bits to try to land during this part: ${seg.bits.join('; ')}.`);
-    segment = seg;
+    let segment, tangent;
+    for (const card of cards) {
+      const seg = script.segments.find(s => s.id === card.segment);
+      const newSegment = seg !== segment;
+      const entering = newSegment && lines(`New part of the show: ${seg.name}. Your mood going in: ${seg.vibe}.`,
+        seg.bits.length && `Bits to try to land during this part: ${seg.bits.join('; ')}.`);
+      segment = seg;
+      await publish({ segment: segments.find(s => s.id === seg.id),
+        card: { id: card.id, name: card.name, index: cards.filter(c => c.segment === seg.id).findIndex(c => c.id === card.id) + 1 },
+        ...(newSegment ? { segmentCompleted: 0, accelerated: false, extended: false, extensionDone: false } : {}), phase: 'rant', activity: 'ready' });
 
-    // lightning round: one short turn, straight onto the board, no chat
-    if (card.fast) {
-      await turn(`${card.name}: lightning`, lines(
+      if (await applyControls()) {
+        await fastPlace(card, entering);
+        tangent = false;
+        await finishCard();
+        continue;
+      }
+
+      // lightning round: one short turn, straight onto the board, no chat
+      if (card.fast) {
+        await turn('fast', `${card.name}: lightning`, lines(
+          tangent && 'You just wandered off topic. Drag yourself back to the tier list first.',
+          entering,
+          `Lightning round: ${card.name}. One quick jab (your angle: ${card.angle}; a fact: ${card.facts[0]}) and slam it into ${card.first_tier} tier.`,
+          limit('fast')), { id: card.id, tier: card.first_tier, fast: true });
+        tangent = false;
+        await finishCard();
+        continue;
+      }
+
+      // turn 1: the rant ends with the card in its first tier; chat may bait her while she talks
+      const note = lines(
         tangent && 'You just wandered off topic. Drag yourself back to the tier list first.',
         entering,
-        `Lightning round: ${card.name}. One quick jab (your angle: ${card.angle}; a fact: ${card.facts[0]}) and slam it into ${card.first_tier} tier.`,
-        limit('fast')), { id: card.id, tier: card.first_tier, fast: true });
-      tangent = false;
-      continue;
+        `Next card: ${card.name}. Rant about it (your angle: ${card.angle}) and put it in ${card.first_tier} tier.`,
+        `Facts about it (react to one, do not recite them; never read out a date, and say a number only when it is the joke): ${card.facts.join('; ')}.`,
+        jokeNote(pickJokes(persona, card.tags)),
+        limit('rant'));
+      const during = await turn('rant', `${card.name}: rant`, note, { id: card.id, tier: card.first_tier },
+        { during: () => runCues(script.cues, card.id, 'rant', cueOpts) });
+      if (await applyControls()) {
+        if (card.final_tier !== card.first_tier) await fastPlace(card);
+        tangent = false;
+        await finishCard();
+        continue;
+      }
+
+      // pause: only once she is quiet
+      log(`\n--- ${card.name}: chat`);
+      const pauseMs = state.extended ? EXTEND_PAUSE_MS : PAUSE_MS;
+      const chatMs = Math.max(pauseMs, ...script.cues.filter(c => c.card === card.id && c.phase === 'pause').map(c => c.delay_ms));
+      await publish({ phase: 'chat', activity: 'chat', phaseEndsAt: now() + chatMs });
+      const [after] = await Promise.all([runCues(script.cues, card.id, 'pause', cueOpts), sleep(pauseMs)]);
+      const batch = [...during, ...after, ...inbox.take()];
+      if (await applyControls()) {
+        if (card.final_tier !== card.first_tier) await fastPlace(card);
+        tangent = false;
+        await finishCard();
+        continue;
+      }
+      const bait = batch.filter(m => m.role === 'bait');
+      const chat = batch.filter(m => m.role !== 'bait');
+
+      // turn 2: answer chat, or fill the silence; a flip card is picked up again and moved
+      const flips = card.final_tier !== card.first_tier;
+      const story = chat.length ? null : pickStory(persona, card.tags);
+      if (story) log(`  [story] ${story.title}`);
+      await turn(story ? 'story' : 'reaction', `${card.name}: ${story ? 'story' : 'reaction'}`, lines(
+        story ? storyNote(story) : chatNote(chat),
+        flips ? `Give in angrily and move ${card.name} to ${card.final_tier} tier, inventing an insulting reason.`
+          : `${card.name} stays in ${card.first_tier} tier.`,
+        limit(story ? 'story' : 'reaction')),
+        flips ? { id: card.id, tier: card.final_tier } : undefined);
+
+      tangent = !(await applyControls()) && bait.length > 0;
+      if (tangent) await turn('tangent', `${card.name}: tangent`, lines(chatNote(bait), limit('tangent')));
+      await finishCard();
     }
 
-    // turn 1: the rant ends with the card in its first tier; chat may bait her while she talks
-    await gate();
-    const note = lines(
+    await publish({ segment: null, card: null, accelerated: false, extended: false, extensionDone: false, phaseEndsAt: null });
+    // empty tiers are left out: reading "C tier, nothing" six times is dead air
+    const board = TIERS.map(t => [t, cards.filter(c => c.final_tier === t).map(c => c.name)])
+      .filter(([, names]) => names.length).map(([t, names]) => `${t}: ${names.join(', ')}`);
+    await turn('final-board', 'final board', lines(
       tangent && 'You just wandered off topic. Drag yourself back to the tier list first.',
-      entering,
-      `Next card: ${card.name}. Rant about it (your angle: ${card.angle}) and put it in ${card.first_tier} tier.`,
-      `Facts about it (react to one, do not recite them; never read out a date, and say a number only when it is the joke): ${card.facts.join('; ')}.`,
-      jokeNote(pickJokes(persona, card.tags)),
-      limit('rant'));
-    log(`\n--- ${card.name}: rant`);
-    const [, during] = await Promise.all([
-      talk(note, { history, card: { id: card.id, tier: card.first_tier } }),
-      runCues(script.cues, card.id, 'rant', cueOpts),
-    ]);
-
-    // pause: only once she is quiet
-    await gate();
-    log(`\n--- ${card.name}: chat`);
-    const [after] = await Promise.all([runCues(script.cues, card.id, 'pause', cueOpts), sleep(PAUSE_MS)]);
-    const batch = [...during, ...after, ...inbox.take()];
-    const bait = batch.filter(m => m.role === 'bait');
-    const chat = batch.filter(m => m.role !== 'bait');
-
-    // turn 2: answer chat, or fill the silence; a flip card is picked up again and moved
-    const flips = card.final_tier !== card.first_tier;
-    const story = chat.length ? null : pickStory(persona, card.tags);
-    if (story) log(`  [story] ${story.title}`);
-    await turn(`${card.name}: ${story ? 'story' : 'reaction'}`, lines(
-      story ? storyNote(story) : chatNote(chat),
-      flips ? `Give in angrily and move ${card.name} to ${card.final_tier} tier, inventing an insulting reason.`
-        : `${card.name} stays in ${card.first_tier} tier.`,
-      limit(story ? 'story' : 'reaction')),
-      flips ? { id: card.id, tier: card.final_tier } : undefined);
-
-    tangent = bait.length > 0;
-    if (tangent) await turn(`${card.name}: tangent`, lines(chatNote(bait), limit('tangent')));
+      'Every card is placed. Read out the final board from the top tier down, with a short jab where you feel like it. Name only these cards, in these tiers. Tiers not listed here are empty: never mention them or that they are empty.',
+      ...board, limit('board')));
+    await turn('ending', 'ending', lines('The tier list is done. Wrap up the stream: talk your way out and say goodbye to your minions your way.', limit('ending')));
+    await publish({ status: 'completed', activity: 'completed' });
+  } catch (e) {
+    await publish({ status: 'error', activity: 'error', phaseEndsAt: null, error: e.message.slice(0, 1000) }).catch(() => {});
+    throw e;
   }
-
-  // empty tiers are left out: reading "C tier, nothing" six times is dead air
-  const board = TIERS.map(t => [t, cards.filter(c => c.final_tier === t).map(c => c.name)])
-    .filter(([, names]) => names.length).map(([t, names]) => `${t}: ${names.join(', ')}`);
-  await turn('final board', lines(
-    tangent && 'You just wandered off topic. Drag yourself back to the tier list first.',
-    'Every card is placed. Read out the final board from the top tier down, with a short jab where you feel like it. Name only these cards, in these tiers. Tiers not listed here are empty: never mention them or that they are empty.',
-    ...board, limit('board')));
-  await turn('ending', lines('The tier list is done. Wrap up the stream: talk your way out and say goodbye to your minions your way.', limit('ending')));
-  await gate();
 }
 
 // Resolves when the avatar page has played everything. Gives up after maxMs so a stuck page cannot hang the show.
@@ -112,8 +198,8 @@ export async function waitIdle(base, { maxMs = 180_000, request = fetch, sleep =
   let told = false;
   for (;;) {
     const { idle, pages } = await (await request(`${base}/idle`)).json();
-    if (idle) return true;
-    if (now() - start > maxMs) { log('  [director] the avatar page never finished, going on (clicked it once for sound?)'); return false; }
+    if (idle && pages) return true;
+    if (now() - start > maxMs) { log('  [director] avatar playback did not finish; stopping (clicked it once for sound?)'); return false; }
     if (!pages) {
       if (!told) log(`  [director] no avatar page is open: open ${base}`);
       told = true;
@@ -140,26 +226,43 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const status = await fetch(`${base}/idle`).then(r => r.ok && r.json()).catch(() => null);
     if (!status) fail(`no avatar server at ${base} with /idle: start (or restart) node avatar/serve.mjs`);
     if (!status.pages) fail(`open ${base} in a browser, click it once, then run this again`);
-    await fetch(`${base}/board`, { method: 'POST', body: '{"action":"reset"}' });
   }
 
-  // real viewers: once the guard allows a message it is shown on the overlay and answered in the next pause
-  const inbox = createInbox(), check = createGuard();
-  const viewers = createGate(m => check(`${m.user}: ${m.text}`), async m => {
-    inbox.add(m);
-    console.log(`  [twitch] ${m.user}: ${m.text}`);
-    if (!dry) await postChat(m).catch(e => console.error(`  [twitch] overlay: ${e.message}`));
-  });
-  const twitch = channel && connectTwitch(channel, viewers);
+  // The real voice and Guard are used in every show, including --dry. No canned dialogue mode.
+  const { talk } = await import('../agent/voice.mjs');
+  const control = dry ? null : createControlClient(base);
+  // Register before resetting the board: a second Director must not disrupt an active show.
+  const cards = showOrder(script).filter(c => !only.length || only.includes(c.id));
+  let showError, twitch;
+  try {
+    if (control) await control.update({ status: 'running', total: cards.length });
+    if (!dry) {
+      const reset = await fetch(`${base}/board`, { method: 'POST', body: '{"action":"reset"}' });
+      if (!reset.ok) throw new Error(`board reset failed: ${reset.status}`);
+      console.log(`Control Room: ${base}/control.html`);
+    }
 
-  const t0 = Date.now();
-  await runShow(script, persona, {
-    only, inbox,
-    talk: (note, opts) => talk(note, { ...opts, dry }),
-    gate: dry ? async () => {} : () => waitIdle(base),
-    cueOpts: dry ? { post: async m => console.log(`  [chat] ${m.user} (${m.role}): ${m.text}`), sleep: async () => {} } : {},
-    sleep: dry ? async () => {} : wait,
-  });
-  console.log(`\nshow over in ${Math.round((Date.now() - t0) / 1000)} s`);
-  if (twitch) twitch.close();
+    // real viewers: once the guard allows a message it is shown on the overlay and answered in the next pause
+    const inbox = createInbox(), check = createGuard();
+    const viewers = createGate(m => check(`${m.user}: ${m.text}`), async m => {
+      inbox.add(m);
+      console.log(`  [twitch] ${m.user}: ${m.text}`);
+      if (!dry) await postChat(m).catch(e => console.error(`  [twitch] overlay: ${e.message}`));
+    });
+    twitch = channel && connectTwitch(channel, viewers);
+
+    const t0 = Date.now();
+    await runShow(script, persona, {
+      only, inbox,
+      talk: (note, opts) => talk(note, { ...opts, dry }),
+      gate: dry ? async () => {} : () => waitIdle(base),
+      cueOpts: dry ? { post: async m => console.log(`  [chat] ${m.user} (${m.role}): ${m.text}`), sleep: async () => {} } : {},
+      sleep: dry ? async () => {} : wait,
+      onState: control ? s => control.update(s) : undefined,
+      getControl: control ? () => control.read() : undefined,
+      takeWhispers: control ? turnId => control.takeWhispers(turnId) : undefined,
+    });
+    console.log(`\nshow over in ${Math.round((Date.now() - t0) / 1000)} s`);
+  } catch (e) { showError = e; console.error(`director: ${e.message}`); process.exitCode = 1; }
+  finally { if (twitch) twitch.close(); await control?.close(showError); }
 }

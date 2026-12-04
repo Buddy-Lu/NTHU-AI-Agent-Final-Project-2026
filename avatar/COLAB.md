@@ -17,7 +17,7 @@ This setup is for testing. The product will run on glows.ai.
    ```
    The terminal says `Reload (F5) the tts notebook tab now`. Do that.
    Then it prints `tts: Colab connected`, uploads Shiori's voice, and prints `tts: ready` (about 30 s the first time in a Colab session).
-   Open http://localhost:8080 and click the page once.
+   Open http://localhost:8080 and click **啟用聲音**. For manual **Say** tests, use http://localhost:8080/avatar.html.
 6. **Talk.** Type a line in the **Say** box and press Enter, or run `node agent/voice.mjs "what to talk about"`.
    - A 10 s line takes about 7 s to make.
 
