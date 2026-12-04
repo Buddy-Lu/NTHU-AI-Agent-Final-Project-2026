@@ -1,152 +1,150 @@
 # School GPU voice connection
 
-An optional `TTS_ENGINE=school` backend for the course JupyterHub server.
-The default remains Colab. Windows SAPI, macOS `say` and Edge are unchanged.
-No browser automation, Colab connector, public TTS port or SSH account is required.
+The school service uses **1.7B CustomVoice + a saved Shiori speaker embedding**.
+It accepts the existing `text`, `style` and `voice=shiori` interface. It never
+loads Base or extracts the reference recording during startup or synthesis.
 
 ```text
-Local avatar → Python worker → JupyterHub login + temporary terminal
-                           → server 127.0.0.1:8091 → Qwen → WAV → avatar
+Once: reference audio → Base speaker encoder on CPU → saved speaker files
+Each session: CustomVoice + saved speaker → warmup (one GPU)
+Each line: Shiori LLM text/style → school service → PCM16 WAV → local avatar
 ```
 
-The worker logs in as the configured group, verifies that account, and creates
-one temporary terminal per request. The terminal forwards an authenticated HTTP
-request to the loopback TTS service and returns audio. It is deleted afterwards,
-including on errors. Teammates' terminals and the shared Jupyter workspace are
-never stopped. This connection does **not** start Qwen or allocate a GPU.
+## Prepared deployment (Server 1, Group11)
 
-## Local setup
+- JupyterHub: http://140.114.84.178:8085
+- Service directory: `~/shiori-tts-customvoice-20261204`
+- Existing Python: `~/shiori-tts-20261130/env/bin/python`
+- Model: `models/customvoice`, revision `0c0e3051f131929182e2c023b9537f8b1c68adfe`
+- Service: authenticated HTTP on **127.0.0.1:8091 only**
+- Packages: qwen-tts 0.1.1, transformers 4.57.3, accelerate 1.12.0,
+  ROCm PyTorch 2.9.1. No public inference port or vLLM service is needed.
 
-Use Node 24 and Python 3.10+:
+The environment and model weights remain on the school server, outside Git.
+Server 2 can use the same service after preparing its Python/model files.
 
-```powershell
-python -m pip install -r avatar/school/requirements.txt
-```
+## Saved voice (prepare once)
 
-Copy the settings from [`school/env.example`](school/env.example) into your
-existing, ignored root `.env`, keeping your existing Anthropic key. Enter your
-group password there. `SCHOOL_TTS_DIR` is the deployment directory relative to
-the remote account's home. Set `SCHOOL_TTS_PYTHON` if `python` selects a different
-environment. Credentials are passed through the process environment, never CLI
-arguments or committed files. This course Hub currently uses HTTP; the client
-uses its supplied address and supports HTTPS when the school provides it.
+The small files in `avatar/voice/` are part of the project:
 
-Open your own group's workspace in JupyterHub first. A health check needs no LLM:
+- `shiori.safetensors`: a 2048-dimensional float32 speaker embedding (8,280 bytes).
+- `shiori.json`: tensor/reference checksums and compatible model revisions.
+- `shiori_ref.ogg`: the existing source reference recording.
 
-```powershell
-node --env-file=.env avatar/school.mjs
-```
+Keep the tensor and JSON together. `voice.py` checks checksum and compatibility
+before loading a model. It does not fall back to extracting a voice or Base.
 
-If Qwen is running, the result contains `ok: true`, `mode: "qwen"` and
-`visible_gpus: 1`. A stopped service produces an error; it does not silently fall
-back to another voice. Start the local avatar with the optional engine:
-
-```powershell
-$env:TTS_ENGINE = "school"
-node --env-file=.env avatar/serve.mjs
-```
-
-Open http://localhost:8080 and click once to enable audio, then use **Say**.
-The existing agent and director use the same `/say` endpoint, so they need no
-changes. Generating their dialogue still requires the existing LLM key. A direct
-**Say** request and the connection test do not.
-
-## Server 3 deployment (Group11)
-
-The prepared deployment is `~/shiori-tts-20261130`, with Python at
-`~/.conda/envs/shiori-tts-20261130/bin/python`. That environment already contains
-the ROCm PyTorch build, Qwen3-TTS, SoX and audio dependencies, and
-`models/base` contains `Qwen/Qwen3-TTS-12Hz-1.7B-Base`. Model files and environment
-packages stay on the school server, outside Git. This guide uses that prepared
-environment; it is not an installer for an empty machine.
-
-The server files are versioned in [`school/`](school/): `serve.py`, `policy.py`,
-`start.sh`, `stop.py`. Copy those files to the deployment folder to update it.
-Also put [`voice/shiori_ref.ogg`](voice/shiori_ref.ogg) in that folder. Do not
-upload `.env` or the Anthropic key. `serve.py` creates a private `service.token`
-with mode `0600`; the relay reads it on the server. Keep that token out of Git.
-
-In a Server 3 Jupyter terminal:
+To re-export after changing the reference, use the pinned Qwen environment:
 
 ```bash
-cd ~/shiori-tts-20261130
-bash start.sh
+python export_voice.py --base-model models/base --reference shiori_ref.ogg --output voice/shiori.safetensors
 ```
 
-The launcher selects **one** accessible GPU only when it appears idle (at most
-256 MiB allocated and 2% busy). If all cards are occupied, it exits before
-importing PyTorch. It never stops another job. If the class has a reservation
-schedule, check that too: these counters cannot detect reservations or another
-group about to launch a job.
+This masks all GPUs and uses the Base speaker encoder on CPU. Copy the two
+files into `avatar/voice/` and the server `voice/` directory. Normal runs
+never need this command or the Base weights.
 
-Optional: select an already confirmed free card by its physical AMD UUID,
-not by a possibly different dashboard index:
+## Start the remote service
+
+In your own Group11 Server 1 Jupyter terminal:
 
 ```bash
-QWEN_GPU_UUID=GPU-0123456789abcdef bash start.sh --lease-hours 24
+cd ~/shiori-tts-customvoice-20261204
+bash start.sh --lease-hours 24
 ```
 
-The UUID above is an example. The same idle/access checks still apply. The
-service exposes exactly one GPU, exits after 10 minutes without synthesis, and
-has a hard maximum 72-hour lease. Restarts cannot extend that lease. Expired
-leases are not reset automatically; confirm the course schedule before starting
-a new period. These limits apply to this deployment, so coordinate with your
-group to avoid another GPU job running elsewhere at the same time.
+The launcher chooses one accessible, idle GPU (at most 256 MiB and 2% busy),
+then rechecks it before importing Torch. `ROCR_VISIBLE_DEVICES` exposes only
+that GPU; Torch must report exactly one device. Never run a second copy on
+another GPU/server while this service is active. Occupied cards are untouched.
+Startup loads only CustomVoice, reads the saved speaker, and generates a short
+warmup before printing `Ready: mode=qwen`.
 
-Stop when finished (or press Ctrl+C in its terminal):
+This host requires `HSA_ENABLE_SDMA=0` for working CPU/GPU copies. The launcher
+sets it only for the service process; no system settings are changed. See
+[AMD's HIP debugging documentation](https://rocm.docs.amd.com/projects/HIP/en/latest/how-to/debugging.html).
+
+On the Radeon AI PRO R9700 (`gfx1201`), the service also defaults
+`MIOPEN_FIND_MODE=FAST` **before importing Torch**. The previous default find
+path spent seconds searching convolution solutions for each new audio length;
+a short warmup did not cover subsequent lengths. FAST uses FindDb or immediate
+fallback instead of that search. Keep the named value `FAST` (numeric value 2,
+not 1); see [MIOpen's ROCm 7.2.1 environment reference](https://rocm.docs.amd.com/projects/MIOpen/en/docs-7.2.1/reference/env_variables.html).
+Writable FindDb/kernel caches persist in `runtime-cache/` on the server.
+These settings affect the service process only. They do not change model
+weights, voice, sampling parameters, delivery instructions or split sentences.
+
+Startup prints an `inference_config` event with the active backend settings.
+Each `synthesized` event includes `token_generation_ms`, `decode_ms`,
+`audio_frames`, `audio_seconds` and `rtf` (total generation time divided by
+audio duration). An RTF below 1 means generation is faster than playback.
+`generation_ms` excludes Hub/network and LLM time. New lengths should be
+tested during performance checks; repeating one length can hide find costs.
+
+The December 4 R9700 check used the same 44-character text, happy instruction
+and seed 1234: whole-utterance generation fell from 14.34 s to 1.87 s for the
+same 2.88 s audio (about 7.7x faster). A separate 207-character request through
+the real relay generated 12.64 s of audio in 7.53 s, or 9.84 s including
+transport. These figures exclude LLM time. Results, per-stage measurements
+and FP16 waveform comparisons are recorded in
+`tests/school-r9700-performance-2026-12-04.json`.
+
+The prepared run selects physical UUID `GPU-61f3b411f53b6899` when idle.
+Dashboard card numbers may differ. Set `QWEN_GPU_UUID` to explicitly choose
+another confirmed idle card; the same access/idle checks apply.
+
+The service exits after 10 minutes without synthesis and has a maximum 72-hour
+lease (the prepared run requests 24 hours). Restarts cannot extend a lease.
+An expired lease must be reviewed before explicitly starting a new period.
+The service is not automatically restarted in the background.
+
+Stop only this deployment and release its GPU:
 
 ```bash
+cd ~/shiori-tts-customvoice-20261204
 python3 stop.py
 ```
 
-`stop.py` checks the PID, account and script location before stopping only this
-deployment. Process exit releases its GPU memory. Do not kill other users' jobs.
+## Local setup and live desk
 
-The current model supports Shiori's fixed cloned voice (`voice=shiori`) only.
-**Base voice cloning has no delivery-style instruction support**; the transport
-reports this and warns once when style is supplied. Expression/gesture commands
-and subtitles still work. Other voices/styles need an appropriate model and an
-explicit server change.
-
-Validation on 2026-11-30: Group11 login, remote WAV transfer, local `/say`
-playback, subtitles and Live2D lip sync passed using the CPU fixture. Invalid
-credentials and unauthenticated service requests were rejected; temporary
-terminals and the fixture service were cleaned up. All three GPUs were occupied,
-and the launcher refused to allocate one. **Actual Qwen inference on this GPU
-remains unverified until an idle card is available.**
-
-## Test the connection while all GPUs are busy
-
-This serves a fixed recording on CPU. It verifies login, audio transfer and
-avatar playback, **not** Qwen generation or its speed/voice quality.
-
-Make a PCM16 WAV from the existing reference recording (FFmpeg required):
-
-```bash
-ffmpeg -i avatar/voice/shiori_ref.ogg -ar 24000 -ac 1 -c:a pcm_s16le connection-test.wav
-```
-
-Upload `connection-test.wav` into the remote deployment folder. In its terminal:
-
-```bash
-python3 serve.py --fixture connection-test.wav
-```
-
-It uses no PyTorch/GPU, returns `mode: "fixture"`, and stops within 10 minutes.
-Only for this test, opt in locally:
+Keep the existing private `.env` and Anthropic key. Update school settings
+using `school/env.example`; never upload `.env` to the server.
 
 ```powershell
-$env:TTS_ENGINE = "school"
-$env:SCHOOL_TTS_ALLOW_FIXTURE = "1"
-$env:PORT = "8082"
-node --env-file=.env avatar/serve.mjs
+python -m pip install -r avatar/school/requirements.txt
+node --env-file=.env avatar/school.mjs
 ```
 
-Visit http://localhost:8082 and say the recording's actual text:
-“Okay chat, today we are looking at Elon Musk's flying car.” Every input plays
-that same recording in fixture mode. Without the explicit opt-in the client
-rejects fixture playback. Stop it with `python3 stop.py --fixture` before starting
-Qwen on the same port, and remove `SCHOOL_TTS_ALLOW_FIXTURE` after testing.
+Health must report `mode: "qwen"`, `model: "1.7B-CustomVoice"`,
+`visible_gpus: 1` and `clone_style_supported: true`. Once it is ready:
+
+```powershell
+node avatar/start-school.mjs
+```
+
+This loads `.env`, selects the school backend, checks the warmed service and
+starts the avatar server. Open http://localhost:8080 and click **啟用聲音**.
+For direct text/style tests, use character controls or POST `/say`. For a full
+show, run `node director/director.mjs` in another terminal. The Director and
+voice LLM use their existing interface. Do not use the external Colab launcher.
+
+The relay logs into Group11, verifies the account, and uses one temporary
+terminal per request to forward authenticated loopback HTTP. Only its own
+temporary terminal is closed. Teammates' terminals and the workspace are left
+running. The relay allocates no GPU. This Hub currently uses HTTP; use HTTPS
+when provided.
+
+## Delivery instructions
+
+The saved vector fixes speaker identity. Per-line style (for example,
+`calm and conversational` or `angry and sharp`) is tokenized as an instruction
+and passed with the vector to CustomVoice's low-level generator. Empty style
+uses neutral generation. This is the experimental cross-model path tested in
+Colab; accepting a style does not guarantee identical delivery on every clip.
+
+Health/audio headers report style support and the relay passes it through.
+The school backend never silently substitutes a Windows voice. Speech is
+serialized; concurrent requests receive HTTP 429.
 
 ## Checks and troubleshooting
 
@@ -155,13 +153,18 @@ python -B -m unittest discover -s avatar/school -p "test_*.py"
 node --test avatar/school.check.mjs
 ```
 
-| Error | Next step |
+Linux HTTP checks run on the school server. Windows skips those checks because
+the service uses Linux file locks. Offline checks use no model, GPU or LLM.
+
+| Symptom | Check |
 |---|---|
-| Cannot start Python / dependencies | Check `SCHOOL_TTS_PYTHON`, install `requirements.txt` with that Python. |
-| Hub login failed / account mismatch | Check your group's credentials. The client refuses another account. |
-| Workspace stopped | Start your group's Jupyter workspace; this alone needs no GPU. |
-| Cannot reach loopback service | Check the server log. If GPUs are busy, wait or use the explicit CPU fixture. |
-| HTTP 401 from remote TTS | Keep `service.token` in the same deployment folder as `serve.py`. |
-| HTTP 429 | Another synthesis is active; wait for it to finish. |
-| Recorded test audio rejected | Use real Qwen, or opt in to fixture mode only for a connection test. |
-| Lease expired / no idle GPU | Follow the course scheduling rules; do not bypass the resource checks. |
+| Connection refused | Start the service; idle exit may have released its GPU. |
+| GPU preflight refuses | Wait for one idle accessible card; never stop another job. |
+| Speaker checksum/version mismatch | Deploy matching tensor and JSON together. |
+| Style support false | An older Base/fixture service is running. |
+| HTTP 429 | Another sentence is being synthesized; serialize requests. |
+| Lease expired | Review the usage period before starting a new lease. |
+| No audio in browser | Click 啟用聲音; inspect local and school service logs. |
+
+`--fixture AUDIO.wav` remains a CPU-only transport test. It reports fixture
+mode, no GPU and no style support. The normal school launcher rejects it.

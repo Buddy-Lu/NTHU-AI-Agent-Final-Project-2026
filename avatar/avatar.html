@@ -231,19 +231,27 @@ const slider = (label, value, min, oninput) => {
   const l = document.createElement('label'); l.append(label, i); return l;
 };
 
-const sayInput = Object.assign(document.createElement('input'), { type: 'text', placeholder: embedded ? '輸入要讓 Shiori 說的文字…' : 'line for Shiori to say', size: 40 });
+const sayInput = Object.assign(document.createElement('input'), { type: 'text', placeholder: '(happy) Hello chat', size: 40 });
 sayInput.setAttribute('aria-label', '輸入要讓 Shiori 說的文字');
+const sayHelp = Object.assign(document.createElement('small'), { textContent: embedded
+  ? '句首可加 (happy)、(sad) 或 (angry, sharp) 指定語氣；括號內的指令不會被朗讀。'
+  : 'Optional delivery at the start: (happy), (sad), (angry, sharp). The instruction is not spoken.' });
 const sayStatus = Object.assign(document.createElement('div'), { role: 'status' });
 let saying = false;
 const sayNow = async () => {
-  const text = sayInput.value.trim(); if (!text) return;
+  const input = sayInput.value.trim(); if (!input) return;
   if (saying) return;
+  const delivery = input.match(/^(?:\(([^()]*)\)|（([^（）]*)）)\s*/);
+  const text = (delivery ? input.slice(delivery[0].length) : input).trim();
+  const style = (delivery?.[1] ?? delivery?.[2] ?? '').trim();
+  if (!text) { sayStatus.textContent = '請在語氣標註後輸入要朗讀的文字。'; return; }
+  if (style.length > 200) { sayStatus.textContent = '語氣指令最多 200 個字元。'; return; }
   saying = true; sayStatus.textContent = '正在準備語音…';
   try {
     await window.shioriAudio.enable();
-    const response = await fetch('/say', { method: 'POST', body: JSON.stringify({ text }) });
+    const response = await fetch('/say', { method: 'POST', body: JSON.stringify({ text, style }) });
     if (!response.ok) throw new Error(`語音送出失敗 (${response.status})`);
-    if (sayInput.value.trim() === text) sayInput.value = '';
+    if (sayInput.value.trim() === input) sayInput.value = '';
     sayStatus.textContent = '已加入語音播放佇列。';
   } catch (error) { sayStatus.textContent = error.message; }
   finally { saying = false; }
@@ -251,7 +259,7 @@ const sayNow = async () => {
 sayInput.onkeydown = e => { if (e.key === 'Enter') sayNow(); };
 
 function renderPanel() {
-  panel.replaceChildren(h('say'), row(sayInput, btn(embedded ? '朗讀文字' : 'Say', false, sayNow)), sayStatus, h('avatar_express'));
+  panel.replaceChildren(h('say'), row(sayInput, btn(embedded ? '朗讀文字' : 'Say', false, sayNow)), sayHelp, sayStatus, h('avatar_express'));
   for (const [g, gl] of Object.entries(EMOTION_GROUPS)) {
     const items = Object.entries(EMOTIONS).filter(([, e]) => e.group === g);
     panel.append(row(Object.assign(document.createElement('small'), { textContent: gl }),

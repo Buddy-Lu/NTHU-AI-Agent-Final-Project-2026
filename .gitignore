@@ -5,3 +5,5 @@ node_modules/
 !tests/*.log
 *.out
 *.synctex.gz
+htmls/
+avatar/school/runtime-cache/

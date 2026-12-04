@@ -47,7 +47,7 @@ export async function schoolSynth(text, style = '', voice = '') {
     throw new Error('School TTS returned invalid WAV audio.');
   if (style && result.clone_style_supported === false && !warnedStyle) {
     warnedStyle = true;
-    console.warn('tts: school Base clone keeps Shiori’s voice; delivery-style instructions are unsupported.');
+    console.warn('tts: this school service does not support delivery styles; deploy the CustomVoice service to apply them.');
   }
   return { body, type: 'audio/wav', ms: result.ms };
 }
