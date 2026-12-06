@@ -7,3 +7,5 @@ node_modules/
 *.synctex.gz
 htmls/
 avatar/school/runtime-cache/
+game/runs/
+.playwright-mcp/

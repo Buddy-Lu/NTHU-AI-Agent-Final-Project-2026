@@ -10,6 +10,7 @@
 //   POST /clip-started -> {"cue": "..."}: the avatar page says a clip with board moves began; the moves run once
 //   POST /clip-ended {"n": 3}: the avatar page says it is done with the n-th /say message
 //   GET  /idle    -> {idle, pages}: answers once every /say message has played, or after 20 s
+//   GET  /playback/state -> immediate {idle, pages, engine}; startup checks must not wait on /idle
 //   GET  /audio/:id -> the synthesized clip
 //   GET  /events  -> Server-Sent Events stream the avatar page listens on
 //   POST /chat    -> {"user": "...", "text": "..."}: show one chat message on the overlay (chat.html)
@@ -24,6 +25,7 @@ import { synth, engineName, warmup } from './tts.mjs';
 import { createBoard, playMoves, ACTIONS } from './board.mjs';
 import { createControlRoutes } from '../director/control.mjs';
 import { createPlaybackHub } from './playback.mjs';
+import { createSpeechState } from './speech-state.mjs';
 
 const root = import.meta.dirname;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.moc3': 'application/octet-stream' };
@@ -62,9 +64,52 @@ async function readBody(req) {
 }
 
 const control = createControlRoutes({ readBody, json });
+const speech = createSpeechState();
+let synthesis = Promise.resolve();
+let gameFrame;
+const serializeSynth = fn => {
+  const result = synthesis.then(fn);
+  synthesis = result.catch(() => {});
+  return result;
+};
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (await control.handle(req, res, url.pathname)) return;
+
+  if (url.pathname === '/playback/state') {
+    if (req.method !== 'GET') return json(res, 405, { error: 'GET only' });
+    return json(res, 200, { idle: ended >= sent, pages: pages.size, engine: engineName() });
+  }
+
+  if (url.pathname === '/game/frame') {
+    if (req.method === 'POST') {
+      if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '')) return json(res, 403, { error: 'Local host only' });
+      const current = control.snapshot();
+      if (current.status !== 'running' || current.activityName !== 'password-game' || current.runId !== url.searchParams.get('runId'))
+        return json(res, 409, { error: 'Game session is not active' });
+      let size = 0; const buffers = [];
+      try {
+        for await (const chunk of req) { size += chunk.length; if (size > 4 * 1024 * 1024) return json(res, 413, { error: 'Frame too large' }); buffers.push(chunk); }
+      } catch { if (!res.destroyed) json(res, 400, { error: 'Frame upload interrupted' }); return; }
+      const data = Buffer.concat(buffers);
+      if (data[0] !== 0xff || data[1] !== 0xd8) return json(res, 400, { error: 'JPEG required' });
+      gameFrame = { data, runId: current.runId }; return json(res, 200, { ok: true });
+    }
+    if (req.method !== 'GET') return json(res, 405, { error: 'GET or POST only' });
+    if (!gameFrame || gameFrame.runId !== control.snapshot().runId) return json(res, 404, { error: 'No game frame yet' });
+    return res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' }).end(gameFrame.data);
+  }
+
+  if (url.pathname === '/speech/state') return json(res, 200, speech.snapshot(url.searchParams.get('runId')));
+  if (url.pathname === '/speech/events') {
+    const runId = url.searchParams.get('runId');
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    res.write(`data: ${JSON.stringify(speech.snapshot(runId))}\n\n`);
+    const unsubscribe = speech.subscribe(clip => {
+      if (clip.runId === runId) res.write(`data: ${JSON.stringify(speech.snapshot(runId))}\n\n`);
+    });
+    req.on('close', unsubscribe); return;
+  }
 
   if (url.pathname === '/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
@@ -116,6 +161,10 @@ const server = createServer(async (req, res) => {
     if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
     let body;
     try { body = await readBody(req); } catch { return json(res, 400, { error: 'invalid JSON' }); }
+    if (speech.has(body?.n)) {
+      if (!playback.isOwner(body.playerId)) return json(res, 409, { error: 'Not the active playback page' });
+      speech.report(body.n, 'playing');
+    }
     const due = cues.get(body?.cue);
     cues.delete(body?.cue);   // with several avatar pages open, the first report wins
     if (due) playMoves(board, due.moves, due.ms, boardChanged);   // the first move happens before the reply
@@ -125,7 +174,12 @@ const server = createServer(async (req, res) => {
     if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
     let body;
     try { body = await readBody(req); } catch { return json(res, 400, { error: 'invalid JSON' }); }
-    if (!Number.isInteger(body?.n) || body.n > sent) return json(res, 400, { error: 'n must be the number of a sent message' });
+    if (!Number.isInteger(body?.n) || body.n < 1 || body.n > sent) return json(res, 400, { error: 'n must be the number of a sent message' });
+    if (speech.has(body.n)) {
+      if (!playback.isOwner(body.playerId)) return json(res, 409, { error: 'Not the active playback page' });
+      if (!['played', 'failed', 'cancelled'].includes(body.outcome)) return json(res, 400, { error: 'Playback outcome required' });
+      speech.report(body.n, body.outcome);
+    }
     ended = Math.max(ended, body.n);
     playback.settled();
     if (ended >= sent) for (const answer of idleWaiters) answer();
@@ -159,7 +213,12 @@ const server = createServer(async (req, res) => {
     if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
     let body;
     try { body = await readBody(req); } catch { return json(res, 400, { error: 'invalid JSON' }); }
-    const { text = '', style = '', voice = '', sfx = '', cmds = [], flush = false, pause_ms = 0, board: moves = [] } = body ?? {};
+    const { text = '', style = '', voice = '', sfx = '', cmds = [], flush = false, pause_ms = 0, board: moves = [], utterance } = body ?? {};
+    if (utterance && (typeof utterance.runId !== 'string' || !utterance.runId || utterance.runId.length > 100
+      || typeof utterance.lineId !== 'string' || !utterance.lineId || utterance.lineId.length > 100
+      || !Number.isInteger(utterance.part) || !Number.isInteger(utterance.parts)
+      || utterance.part < 0 || utterance.parts < 1 || utterance.parts > 30 || utterance.part >= utterance.parts))
+      return json(res, 400, { error: 'Invalid utterance metadata' });
     if (!Array.isArray(moves) || moves.length > 12 || !moves.every(m => ACTIONS.includes(m?.action))) return json(res, 400, { error: 'board must be a list of at most 12 board moves' });
     if (!Number.isInteger(pause_ms) || pause_ms < 0 || pause_ms > 5000) return json(res, 400, { error: 'pause_ms must be an integer 0-5000' });
     if (typeof style !== 'string' || style.length > 200) return json(res, 400, { error: 'style must be a string of at most 200 chars' });
@@ -173,7 +232,7 @@ const server = createServer(async (req, res) => {
       clip = await sfxClip(sfx);
       if (!clip) return json(res, 400, { error: `no clips in avatar/voice/${sfx}` });
     } else if (text.trim()) {
-      try { clip = await synth(text, style, voice); }
+      try { clip = await serializeSynth(() => synth(text, style, voice)); }
       catch (e) { return json(res, 502, { error: `tts failed: ${e.message}` }); }
     }
     if (clip) {
@@ -187,8 +246,10 @@ const server = createServer(async (req, res) => {
       cues.set(cue, { moves, ms });
       setTimeout(() => cues.delete(cue), 600_000);
     }
-    push({ say: { id, text, cmds, ms, flush, pause_ms, cue, n: ++sent } });
-    return json(res, 200, { ok: true, id, ms, engine: engineName(), pages: pages.size });
+    const n = ++sent;
+    if (utterance) speech.register(n, { ...utterance, text });
+    push({ say: { id, text, cmds, ms, flush, pause_ms, cue, n } });
+    return json(res, 200, { ok: true, id, n, ms, engine: engineName(), pages: pages.size });
   }
   if (url.pathname.startsWith('/audio/')) {
     const clip = clips.get(url.pathname.slice(7));
@@ -206,3 +267,7 @@ const server = createServer(async (req, res) => {
   }
 }).listen(port, '127.0.0.1', () => { console.log(`http://localhost:${server.address().port}/`); warmup(); });
 server.on('close', () => control.close());
+server.on('error', error => {
+  console.error(`avatar: cannot listen on port ${port} (${error.code}). Set PORT to an available port and use the same AVATAR_URL for the Director.`);
+  control.close(); process.exitCode = 1;
+});

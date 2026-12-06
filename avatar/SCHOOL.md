@@ -10,18 +10,21 @@ Each session: CustomVoice + saved speaker → warmup (one GPU)
 Each line: Shiori LLM text/style → school service → PCM16 WAV → local avatar
 ```
 
-## Prepared deployment (Server 1, Group11)
+## Prepared deployment (Server 2, Group11)
 
-- JupyterHub: http://140.114.84.178:8085
-- Service directory: `~/shiori-tts-customvoice-20261204`
-- Existing Python: `~/shiori-tts-20261130/env/bin/python`
+- JupyterHub: http://140.114.84.58:8085
+- Service directory: `~/shiori-tts-customvoice-20261206`
+- Python: `~/shiori-tts-customvoice-20261206/env/bin/python`
 - Model: `models/customvoice`, revision `0c0e3051f131929182e2c023b9537f8b1c68adfe`
 - Service: authenticated HTTP on **127.0.0.1:8091 only**
 - Packages: qwen-tts 0.1.1, transformers 4.57.3, accelerate 1.12.0,
   ROCm PyTorch 2.9.1. No public inference port or vLLM service is needed.
 
 The environment and model weights remain on the school server, outside Git.
-Server 2 can use the same service after preparing its Python/model files.
+Server 2 replaces the unavailable Server 1 deployment as of December 6.
+It uses the same pinned CustomVoice revision and saved speaker checksum.
+The launcher prefers the deployment's own `env/bin/python`; its legacy
+fallback keeps the original Server 1 directory usable if that host recovers.
 
 ## Saved voice (prepare once)
 
@@ -46,10 +49,10 @@ never need this command or the Base weights.
 
 ## Start the remote service
 
-In your own Group11 Server 1 Jupyter terminal:
+In your own Group11 Server 2 Jupyter terminal:
 
 ```bash
-cd ~/shiori-tts-customvoice-20261204
+cd ~/shiori-tts-customvoice-20261206
 bash start.sh --lease-hours 24
 ```
 
@@ -89,7 +92,14 @@ transport. These figures exclude LLM time. Results, per-stage measurements
 and FP16 waveform comparisons are recorded in
 `tests/school-r9700-performance-2026-12-04.json`.
 
-The prepared run selects physical UUID `GPU-61f3b411f53b6899` when idle.
+The December 6 Server 2 migration check passed happy/sad synthesis and a
+207-character whole utterance: 16.00 s of audio took 15.16 s to generate,
+or 17.76 s including the relay. Host load and sampled audio duration affect
+these timings; the December 4 figures above describe the original Server 1.
+The new connection, speaker checksum and test results are recorded in
+`tests/school-server2-2026-12-06.json`.
+
+The Server 2 prepared run selects physical UUID `GPU-c352c17bac434e54` when idle.
 Dashboard card numbers may differ. Set `QWEN_GPU_UUID` to explicitly choose
 another confirmed idle card; the same access/idle checks apply.
 
@@ -101,7 +111,7 @@ The service is not automatically restarted in the background.
 Stop only this deployment and release its GPU:
 
 ```bash
-cd ~/shiori-tts-customvoice-20261204
+cd ~/shiori-tts-customvoice-20261206
 python3 stop.py
 ```
 

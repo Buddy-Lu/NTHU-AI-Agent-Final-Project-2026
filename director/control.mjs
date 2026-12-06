@@ -1,6 +1,6 @@
 // One live Director session. No dialogue, model substitution, or persistent state.
-export const PHASES = ['opening', 'rant', 'chat', 'reaction', 'story', 'tangent', 'fast', 'extend', 'final-board', 'ending'];
-const activePhases = new Set(['rant', 'chat', 'reaction', 'story', 'tangent', 'fast']);
+export const PHASES = ['opening', 'rant', 'chat', 'reaction', 'story', 'tangent', 'fast', 'extend', 'final-board', 'ending', 'game'];
+const activePhases = new Set(['rant', 'chat', 'reaction', 'story', 'tangent', 'fast', 'game']);
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const text = (v, max = 200) => typeof v === 'string' && v.length <= max;
 const integer = v => Number.isInteger(v) && v >= 0;
@@ -43,10 +43,12 @@ export function createControlRoom({ now = Date.now, staleMs = 20_000 } = {}) {
       accelerated: false, phaseEndsAt: null, skip: null, extended: false, extensionDone: false, extend: null,
       whispers: [], error: null, revision: state.revision };
     const keys = ['status', 'phase', 'activity', 'segment', 'card', 'segments', 'completed', 'total',
-      'segmentCompleted', 'accelerated', 'extended', 'extensionDone', 'phaseEndsAt', 'error'];
+      'segmentCompleted', 'accelerated', 'extended', 'extensionDone', 'phaseEndsAt', 'error', 'activityName', 'gameDetail'];
     for (const k of keys) if (Object.hasOwn(body, k)) next[k] = body[k];
     if (!['running', 'completed', 'error'].includes(next.status) || !PHASES.includes(next.phase)
-      || !['ready', 'generating', 'playback', 'chat', 'completed', 'error'].includes(next.activity)) fail('Invalid Director phase or status');
+      || !['ready', 'generating', 'playback', 'chat', 'completed', 'error', 'tool'].includes(next.activity)) fail('Invalid Director phase or status');
+    if (next.activityName !== undefined && !['tier-list', 'password-game'].includes(next.activityName)) fail('Invalid activity name');
+    if (next.gameDetail !== undefined && !text(next.gameDetail, 300)) fail('Invalid game detail');
     if (![next.completed, next.total, next.segmentCompleted].every(integer) || next.completed > next.total) fail('Invalid progress');
     if (![next.accelerated, next.extended, next.extensionDone].every(v => typeof v === 'boolean')
       || (next.phaseEndsAt !== null && !Number.isFinite(next.phaseEndsAt))) fail('Invalid phase state');
@@ -159,5 +161,5 @@ export function createControlRoutes({ readBody, json, room = createControlRoom()
     } catch (e) { json(res, e.status || 500, { error: e.status ? e.message : 'Control request failed' }); }
     return true;
   }
-  return { handle, close() { clearInterval(timer); unsubscribe(); for (const p of pages) p.end(); pages.clear(); } };
+  return { handle, snapshot: () => room.snapshot(), close() { clearInterval(timer); unsubscribe(); for (const p of pages) p.end(); pages.clear(); } };
 }

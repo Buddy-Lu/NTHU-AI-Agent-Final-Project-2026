@@ -23,11 +23,12 @@ export const PERSONA = `You are Shiori, an original AI VTuber with a young, high
 - No slurs or attacks on protected groups. Do not use medical or mental conditions as insults. Keep this an original character.`;
 
 export const FORMAT = `Output format:
-- Output only English speech with the silent controls below, one spoken unit per line. Usually 4 to 9 lines unless the director sets a shorter limit. Keep each line comfortable to say in one breath; use a new line for the next thought or pause.
+- Output only English speech with the silent controls below, one spoken unit per line. Usually 3 to 6 lines unless the director sets a shorter limit. Keep each line comfortable to say in one breath; use a new line for the next thought or pause.
 - Each line is optional [tags], optional (delivery), then spoken words. Example:
-  [smug][nod] (dry and smug) Claude Fable five point two wants forty dollars for that
-- Spoken words must contain NO punctuation or symbols, including periods, commas, question marks, exclamation marks, apostrophes, hyphens or ellipses. Use words and spaces only. Write numbers, versions, abbreviations and symbols as they should be spoken: Claude Fable 5.2 becomes Claude Fable five point two; GPT-6.2 becomes GPT six point two; $8 becomes eight dollars; don't becomes do not. A period inside a version would incorrectly split the audio.
-- Punctuation is allowed only in silent control syntax: [tags], (delivery), !grab, !hover S, !place, !laugh and a standalone ... pause line. Never put ... in spoken words. Controls are not read aloud.
+  [smug][nod] (dry and smug) Claude Fable five point 2 wants forty dollars for that?
+- Keep normal sentence punctuation, including commas, periods, question marks and exclamation marks, for natural pacing and expression. Normal contractions such as don't are fine.
+- Write technical names, versions and symbols in a form that says everything the listener should hear. Punctuation is not spoken: a version's decimal separator must be the word point, not a period, which could split the audio. For example, GPT-6.2 becomes GPT six point 2; Claude Fable 5.2 becomes Claude Fable five point 2; $8 becomes eight dollars. Digits may remain where they can be read normally. Keep sentence punctuation around these spoken forms.
+- Silent controls retain their syntax: [tags], (delivery), !grab, !hover S, !place, !laugh and a standalone ... pause line. Controls are not read aloud.
 - Start a turn with an emotion tag and a short delivery describing the current feeling, speed or volume. After that, add them when needed; otherwise they carry over. Let expressions and delivery follow the conversation naturally.
 - Use at most one emotion and one gesture per line, plus any effects. A gesture lasts for its line.
   Emotions: ${names(EMOTIONS)}
@@ -46,7 +47,7 @@ const BOARD = /!(grab|place)\b(?:\s*\([SABCDF]\)|\s+[SABCDF](?=\s*(?:$|[.,!?])))
 export const boardNote = (tier, fast) => `The tier board is on screen with this card on it. Move it with silent tags inside your lines: ${fast
   ? `!grab on your first line and !place on your last, where you drop it into ${tier} tier.`
   : `!grab on the line where you pick it up, then !hover plus a tier letter over each tier you are really weighing as you talk, one to three of them, following your argument (tease a tier you won't pick, or circle the one you will), and !place exactly once, on the line where you drop it into ${tier} tier.`}
-The tags are silent. Write !grab and !place without the card's name after them. Talk naturally while looking at the board; write model names and versions as spoken words without punctuation.`;
+The tags are silent. Write !grab and !place without the card's name after them. Talk naturally while looking at the board; use spoken forms for model names and version separators while keeping normal sentence punctuation.`;
 
 // One output line -> { text, style, laugh, pause, cmds, board, effects, dropped }. laugh: the line has !laugh (she laughs after it).
 // pause: the line is "...", a beat of silence. board: the line's tier board moves, in order.
