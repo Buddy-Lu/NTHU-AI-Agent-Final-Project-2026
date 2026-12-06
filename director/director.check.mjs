@@ -4,11 +4,12 @@ import { runShow, waitIdle, PAUSE_MS } from './director.mjs';
 import { createInbox } from '../chat/twitch.mjs';
 import { loadPersona } from '../persona/persona.mjs';
 import { loadScript } from '../script/script.mjs';
+import { createEmotion } from './emotion.mjs';
 
-async function show(only) {
+async function show(only, emotion) {
   const events = [], turns = [];
   await runShow(loadScript(), loadPersona(), {
-    only,
+    only, emotion,
     inbox: createInbox(),
     talk: async (note, { history, card }) => { turns.push({ note, card, history }); events.push('talk'); },
     gate: async () => events.push('gate'),
@@ -68,3 +69,10 @@ assert.equal(await waitIdle('x', { request: async () => reply({ idle: false, pag
   now: () => clock, maxMs: 3000, log: () => {} }), false);
 
 console.log('director ok');
+
+// emotion state: every turn gets her mood; bot roles and a flip move the meters; no emotion, no mood line
+const emotion = createEmotion({ chaos: 0 });
+const moody = await show(['siri'], emotion);
+assert.ok(moody.turns.every(t => /Your mood right now: [A-Z]+ \d+\/100/.test(t.note)), 'every turn carries her mood');
+assert.ok(emotion.meters().angry > 30 + 10, 'a backseater and a flip left her angrier than her baseline');
+assert.doesNotMatch(siri.turns[0].note, /Your mood right now/);
