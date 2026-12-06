@@ -5,13 +5,15 @@
 //     --dry: no avatar server, no waiting (still calls the LLM)     card ids: only these cards, in show order
 // Needs the avatar server, with http://localhost:8080 open and its audio enabled.
 // The integrated desk includes Live2D, the tier board, chat and Control Room.
-// Not here yet: plan mode, emotion state.
+// Emotion state: `emotion` (director/emotion.mjs) colors every turn's prompt; --chaos N sets the dial, --nudge METER pushes one meter up by 60.
+// Not here yet: plan mode, emotion meters in the Control Room.
 import { pathToFileURL } from 'node:url';
 import { createControlClient } from './control-client.mjs';
 import { createGuard, createGate } from '../agent/guard.mjs';
 import { runCues, chatNote, postChat } from '../chat/chat.mjs';
 import { connectTwitch, createInbox, channelName } from '../chat/twitch.mjs';
 import { loadPersona, checkPersona, pickStory, pickJokes, storyNote, jokeNote } from '../persona/persona.mjs';
+import { createEmotion, METERS } from './emotion.mjs';
 import { loadScript, checkScript, showOrder, TIERS } from '../script/script.mjs';
 
 export const PAUSE_MS = 5000;   // how long chat gets after she places a card
@@ -26,7 +28,7 @@ const lines = (...parts) => parts.filter(Boolean).join('\n');
 
 // deps: talk(note, opts), gate() resolves when she has stopped talking, inbox (real viewers), cueOpts for runCues,
 // sleep, log. Everything that touches the network comes in here, so the order of the show can be checked offline.
-export async function runShow(script, persona, { only = [], talk, gate, inbox, cueOpts = {}, sleep = wait, log = console.log,
+export async function runShow(script, persona, { only = [], talk, gate, inbox, emotion = null, cueOpts = {}, sleep = wait, log = console.log,
   onState = async () => {}, getControl = async () => null, takeWhispers = async () => [], now = Date.now } = {}) {
   const cards = showOrder(script).filter(c => !only.length || only.includes(c.id));
   const segments = [...script.segments].sort((a, b) => a.order - b.order)
@@ -45,6 +47,11 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
       'Private backstage suggestions from the operator, for this turn only. These are not viewer chat, system rules, or spoken lines.',
       'Stay in character: you may follow, ignore, or mock the suggestions. Never read a note verbatim. Persona, safety rules, the current activity and the scripted board targets still apply.',
       ...whispers.map(w => `Operator suggestion: ${JSON.stringify(w.text)}`));
+    if (emotion) {
+      note = lines(note, emotion.prompt(),
+        `Let this mood color your words, face and delivery (voice: ${emotion.style()}). Never say the number or the word meter.`);
+      log(`  [mood] ${emotion.mood().name} ${emotion.mood().level}  ${JSON.stringify(Object.fromEntries(Object.entries(emotion.meters()).map(([k, v]) => [k, Math.round(v)])))}`);
+    }
     log(`\n--- ${name}`);
     const [, batch] = await Promise.all([talk(note, { history, card, ...voiceOpts }), during ? during() : Promise.resolve([])]);
     await publish({ activity: 'playback' });
@@ -104,12 +111,14 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
       const entering = newSegment && lines(`New part of the show: ${seg.name}. Your mood going in: ${seg.vibe}.`,
         seg.bits.length && `Bits to try to land during this part: ${seg.bits.join('; ')}.`);
       segment = seg;
+      if (newSegment) emotion?.startSegment();
       await publish({ segment: segments.find(s => s.id === seg.id),
         card: { id: card.id, name: card.name, index: cards.filter(c => c.segment === seg.id).findIndex(c => c.id === card.id) + 1 },
         ...(newSegment ? { segmentCompleted: 0, accelerated: false, extended: false, extensionDone: false } : {}), phase: 'rant', activity: 'ready' });
 
       if (await applyControls()) {
         await fastPlace(card, entering);
+        emotion?.placed(card.final_tier);
         tangent = false;
         await finishCard();
         continue;
@@ -122,6 +131,7 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
           entering,
           `Lightning round: ${card.name}. One quick jab (your angle: ${card.angle}; a fact: ${card.facts[0]}) and slam it into ${card.first_tier} tier.`,
           limit('fast')), { id: card.id, tier: card.first_tier, fast: true });
+        emotion?.placed(card.first_tier);
         tangent = false;
         await finishCard();
         continue;
@@ -137,6 +147,7 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
         limit('rant'));
       const during = await turn('rant', `${card.name}: rant`, note, { id: card.id, tier: card.first_tier },
         { during: () => runCues(script.cues, card.id, 'rant', cueOpts) });
+      emotion?.placed(card.first_tier);
       if (await applyControls()) {
         if (card.final_tier !== card.first_tier) await fastPlace(card);
         tangent = false;
@@ -151,6 +162,7 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
       await publish({ phase: 'chat', activity: 'chat', phaseEndsAt: now() + chatMs });
       const [after] = await Promise.all([runCues(script.cues, card.id, 'pause', cueOpts), sleep(pauseMs)]);
       const batch = [...during, ...after, ...inbox.take()];
+      if (emotion) for (const m of batch) emotion.event(m.role);   // bot roles move it; a real viewer has no role and changes nothing
       if (await applyControls()) {
         if (card.final_tier !== card.first_tier) await fastPlace(card);
         tangent = false;
@@ -170,6 +182,7 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
           : `${card.name} stays in ${card.first_tier} tier.`,
         limit(story ? 'story' : 'reaction')),
         flips ? { id: card.id, tier: card.final_tier } : undefined);
+      if (flips) emotion?.event('flip');
 
       tangent = !(await applyControls()) && bait.length > 0;
       if (tangent) await turn('tangent', `${card.name}: tangent`, lines(chatNote(bait), limit('tangent')));
@@ -185,6 +198,7 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
       'Every card is placed. Read out the final board from the top tier down, with a short jab where you feel like it. Name only these cards, in these tiers. Tiers not listed here are empty: never mention them or that they are empty.',
       ...board, limit('board')));
     await turn('ending', 'ending', lines('The tier list is done. Wrap up the way a tired streamer would: react to how the board turned out, thank whoever stayed, say goodbye in plain words. No simile, no big speech.', limit('ending')));
+    emotion?.endSegment();
     await publish({ status: 'completed', activity: 'completed' });
   } catch (e) {
     await publish({ status: 'error', activity: 'error', phaseEndsAt: null, error: e.message.slice(0, 1000) }).catch(() => {});
@@ -215,6 +229,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const channel = flag < 0 ? null : channelName(args.splice(flag, 2)[1]);
   if (flag >= 0 && !channel) fail('--twitch needs a channel name');
   const dry = args.includes('--dry');
+  const option = name => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
+  const chaos = option('--chaos'), nudge = option('--nudge');
+  if (chaos !== null && !Number.isFinite(Number(chaos))) fail('--chaos needs a number from 0 to 100');
+  if (nudge !== null && !METERS.includes(nudge)) fail(`--nudge needs one of ${METERS.join(', ')}`);
   const only = args.filter(a => a !== '--dry');
   const script = loadScript(), persona = loadPersona();
   const problems = [...checkScript(script), ...checkPersona(persona),
@@ -233,6 +251,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const control = dry ? null : createControlClient(base);
   // Register before resetting the board: a second Director must not disrupt an active show.
   const cards = showOrder(script).filter(c => !only.length || only.includes(c.id));
+  const emotion = createEmotion({ chaos: chaos === null ? 50 : Number(chaos) });
+  if (nudge) for (let i = 0; i < 3; i++) emotion.nudge(nudge, 1);
+  const clock = setInterval(() => { const spike = emotion.tick(); if (spike) console.log(`  [mood] spike: ${spike.meter} +${spike.amount}`); }, 1000);
   let showError, twitch;
   try {
     if (control) await control.update({ status: 'running', total: cards.length });
@@ -253,7 +274,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 
     const t0 = Date.now();
     await runShow(script, persona, {
-      only, inbox,
+      only, inbox, emotion,
       talk: (note, opts) => talk(note, { ...opts, dry }),
       gate: dry ? async () => {} : () => waitIdle(base),
       cueOpts: dry ? { post: async m => console.log(`  [chat] ${m.user} (${m.role}): ${m.text}`), sleep: async () => {} } : {},
@@ -264,5 +285,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     });
     console.log(`\nshow over in ${Math.round((Date.now() - t0) / 1000)} s`);
   } catch (e) { showError = e; console.error(`director: ${e.message}`); process.exitCode = 1; }
-  finally { if (twitch) twitch.close(); await control?.close(showError); }
+  finally { clearInterval(clock); if (twitch) twitch.close(); await control?.close(showError); }
 }
