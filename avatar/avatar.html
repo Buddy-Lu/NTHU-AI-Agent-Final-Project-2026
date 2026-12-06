@@ -149,15 +149,18 @@ const analyser = Object.assign(ctx.createAnalyser(), { fftSize: 1024 });
 const outputGain = ctx.createGain();
 analyser.connect(outputGain);outputGain.connect(ctx.destination);
 let playbackRole = { id: null, active: false, pending: false };
+const currentAudioState = () => ({ ready: !!playbackRole.id, active: playbackRole.active, pending: playbackRole.pending,
+  context: ctx.state, enabled: playbackRole.active && ctx.state === 'running' && outputGain.gain.value > 0 });
 const audioState = () => {
-  tellParent({ type: 'shiori:audio', ready: !!playbackRole.id, active: playbackRole.active, pending: playbackRole.pending,
-    enabled: playbackRole.active && ctx.state === 'running' && outputGain.gain.value > 0 });
+  tellParent({ type: 'shiori:audio', ...currentAudioState() });
   const note = document.getElementById('playback-status');
-  note.hidden = embedded || playbackRole.active;
-  note.textContent = playbackRole.pending ? '等待已排入的語音播完後，在此頁播放。' : '語音由另一個頁面播放；點此頁可接手。';
+  note.hidden = embedded || (playbackRole.active && ctx.state === 'running');
+  note.textContent = playbackRole.active && ctx.state !== 'running' ? '請點角色畫面啟用聲音，語音正在等待播放。'
+    : playbackRole.pending ? '等待已排入的語音播完後，在此頁播放。' : '語音由另一個頁面播放；點此頁可接手。';
 };
 ctx.onstatechange = audioState;
 window.shioriAudio = {
+  getState: currentAudioState,
   async enable() {
     await ctx.resume(); outputGain.gain.value = 1;
     if (!playbackRole.id) throw new Error('播放器正在連線，請稍後再試。');
@@ -180,24 +183,31 @@ addEventListener('pointerdown', () => window.shioriAudio.enable().catch(error =>
 function say({ id, text, cmds = [], flush, pause_ms = 0, cue, n }) {
   if (flush) { gen++; playing?.stop(); chain = Promise.resolve(); }
   const g = gen;
+  let outcome = 'cancelled';
   const audio = id ? fetch(`/audio/${id}`).then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)) : null;   // fetch now, play in turn
   chain = chain.then(async () => {
-    const buf = await audio?.catch(e => console.warn('avatar: audio', e));
+    const buf = await audio;
     if (pause_ms) await new Promise(r => setTimeout(r, pause_ms));   // a beat of silence before this clip
+    if (g !== gen) return;
+    // Autoplay can suspend Web Audio indefinitely. Do not claim "playing" before
+    // audio is unlocked; final-line START now gates the agent's next decision.
+    if (buf && ctx.state !== 'running') await ctx.resume();
     if (g !== gen) return;
     for (const c of cmds) run(c.tool, c.args);
     // tier board moves start with the clip; waiting for the reply keeps the clips' moves in order
-    if (cue) await fetch('/clip-started', { method: 'POST', body: JSON.stringify({ cue }) }).catch(e => console.warn('avatar: board', e));
+    const started = await fetch('/clip-started', { method: 'POST', body: JSON.stringify({ cue, n, playerId: playbackRole.id }) });
+    if (!started.ok) throw new Error('Playback start was rejected');
     if (text) { clearTimeout(subTimer); sub.textContent = text; }
     if (buf) await new Promise(done => {
       playing = Object.assign(ctx.createBufferSource(), { buffer: buf, onended: done });
       playing.connect(analyser); playing.start();
     });
+    outcome = g === gen ? 'played' : 'cancelled';
     playing = null;
     subTimer = setTimeout(() => { sub.textContent = ''; }, 1500);
-  }).catch(e => console.warn('avatar: say', e))   // one bad clip must not stop the ones after it
+  }).catch(e => { outcome = 'failed'; console.warn('avatar: say', e); })   // report failure separately from completion
     // the director waits for this before her next turn
-    .finally(() => fetch('/clip-ended', { method: 'POST', body: JSON.stringify({ n }) }).catch(() => {}));
+    .finally(() => fetch('/clip-ended', { method: 'POST', body: JSON.stringify({ n, outcome, playerId: playbackRole.id }) }).catch(() => {}));
 }
 let speechMouth = 0;
 function updateSpeechMouth() {

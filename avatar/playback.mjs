@@ -9,6 +9,7 @@ export function createPlaybackHub({ busy = () => false } = {}) {
   const notify = () => { for (const page of pages) write(page, { playback: role(page) }); };
   return {
     pages,
+    isOwner(id) { return !!owner && ids.get(owner) === id; },
     connect(page) {
       pages.add(page); ids.set(page, randomUUID());
       owner ??= page;

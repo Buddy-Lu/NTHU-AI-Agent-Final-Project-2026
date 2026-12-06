@@ -17,13 +17,27 @@
   <section class="panel avatar-panel" aria-label="Shiori 模型"><div class="panel-heading"><h2>Shiori</h2><span>Live2D · 語音與字幕</span></div><div class="avatar-body"><iframe id="avatar-frame" src="/avatar.html?embed=1" title="Shiori 模型與語音播放器" allow="autoplay"></iframe><div class="audio-hint" id="audio-hint">載入模型中…</div></div></section>
   <section class="panel" aria-label="聊天室"><div class="panel-heading"><h2>聊天室</h2><span>觀眾／Bot 訊息</span></div><iframe src="/chat.html?embed=1" title="觀眾與 Bot 聊天室"></iframe></section>
  </div>
- <section class="panel board-panel" aria-label="Tier List"><div class="panel-heading"><h2>Tier List</h2><span>即時排名與卡片操作</span></div><iframe src="/board.html?embed=1" title="即時 Tier List 評比板"></iframe></section>
+ <section class="panel board-panel" aria-label="直播活動"><div class="panel-heading"><h2 id="activity-title">Tier List</h2><span id="activity-description">即時排名與卡片操作</span></div><iframe id="board-frame" src="/board.html?embed=1" title="即時 Tier List 評比板"></iframe><div id="game-view" hidden style="flex:1;min-height:0;overflow:auto;background:#fff9e9"><p id="game-loading" style="padding:24px;color:#68758b">遊戲畫面準備中…</p><img id="game-image" hidden alt="Shiori 正在操作的瀏覽器畫面" style="width:100%;height:auto"></div></section>
  <section class="panel control-panel" aria-label="控制室"><div class="panel-heading"><h2>控制室</h2><span>Director · 人工介入</span></div><div class="control-tabs" role="tablist" aria-label="控制室模式"><button id="show-tab" role="tab" aria-selected="true" aria-controls="control-frame">節目控制</button><button id="character-tab" role="tab" aria-selected="false" aria-controls="character-controls" tabindex="-1">角色操控</button></div><iframe id="control-frame" class="control-mode" role="tabpanel" aria-labelledby="show-tab" src="/control.html?embed=1" title="直播進度與控制室"></iframe><section id="character-controls" class="control-mode character-controls" role="tabpanel" aria-labelledby="character-tab" hidden><p id="controls-loading">角色操控載入中…</p><div id="manual-controls"></div></section></section>
 </main>
 <script>
 const avatar=document.getElementById('avatar-frame'),control=document.getElementById('control-frame');
 const audio=document.getElementById('audio'),hint=document.getElementById('audio-hint');
 let audioEnabled=false;
+let gameMode=false,frameTimer;
+function showActivity(state){
+ const next=state.activityName==='password-game';
+ document.getElementById('activity-description').textContent=next?`前 18 關 · 已滿足 ${state.completed||0}／18`:'即時排名與卡片操作';
+ if(next===gameMode)return;gameMode=next;
+ document.getElementById('activity-title').textContent=next?'The Password Game':'Tier List';
+ document.getElementById('board-frame').hidden=next;
+ document.getElementById('board-frame').style.display=next?'none':'';
+ document.getElementById('game-view').hidden=!next;
+ document.getElementById('game-view').style.display=next?'block':'none';
+ clearInterval(frameTimer);
+ if(next){const image=document.getElementById('game-image');const refresh=()=>{if(!image.dataset.loading){image.dataset.loading='1';image.src='/game/frame?t='+Date.now();}};image.onload=()=>{delete image.dataset.loading;image.hidden=false;document.getElementById('game-loading').hidden=true;};image.onerror=()=>{delete image.dataset.loading;};refresh();frameTimer=setInterval(refresh,500);}
+}
+const activityEvents=new EventSource('/control/events');activityEvents.onmessage=e=>showActivity(JSON.parse(e.data));
 addEventListener('message',e=>{
  if(e.origin!==location.origin)return;
  if(e.source===avatar.contentWindow){

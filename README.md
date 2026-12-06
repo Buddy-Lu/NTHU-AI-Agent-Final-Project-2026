@@ -89,3 +89,112 @@ node director/control.check.mjs
 ```
 
 The control checks exercise scheduling, final board state, stale/duplicate commands and HTTP/SSE without calling models or synthesizing character dialogue.
+
+## The Password Game
+
+Choose one activity before going live. The tier-list command above is unchanged. For the real browser game:
+
+```powershell
+npm install
+npx playwright install chromium
+node avatar/start-school.mjs
+# In another terminal:
+node director/password-game.mjs
+```
+
+The game Director opens a separate browser on <https://neal.fun/password-game/>. If no avatar page is open,
+it also opens the integrated desk and enables sound. An already-open desk must have sound enabled.
+The desk switches its center panel to the actual browser preview; the browser window can also be captured by OBS.
+Startup reads `/playback/state` immediately; `/idle` remains a playback long poll. Restart the avatar server
+after updating this code. Pending speech is reported as busy, rather than incorrectly reporting the server offline.
+Add `--twitch channel` for read-only Twitch chat, or `--quiet` to disable local bot cues.
+`--headless` is intended for automated checks; the real website can require security verification in that mode.
+
+Shiori has exactly two game tools: `browser` and `vision`. **Browser uses Microsoft's official
+[Playwright MCP](https://github.com/microsoft/playwright-mcp), Apache-2.0**, connected in-process through
+the official MCP SDK; versions are locked in `package-lock.json`. Browser navigation, snapshots, clicks,
+typing and keys use its tools. The adapter adds visible-rule status extraction, exact substring selection,
+protected-egg checks, screenshots and a read-only desk preview. It does not inspect hidden game state.
+
+Vision defaults to `claude-haiku-5-5`; `VISION_MODEL` overrides it. Low-confidence results, or a requested
+`detailed` recheck, use `claude-sonnet-5-5`. The existing `VOICE_MODEL`, Anthropic key, Guard and Qwen voice
+remain in use. Pictures stay in the vision tool; Shiori receives its textual observations. Wordle/moon
+lookups use the browser, and Shiori reasons about the puzzles herself. No puzzle engines or stored answers.
+
+The goal is **rules 1–18 simultaneously passing**, then a spoken ending. Rule 19 may appear, but Shiori
+does not attempt it. There is no two/three-minute completion target. The entire opening finishes playing
+before play begins; the following decision can already be prepared during the opening's final line,
+but its tools wait for the whole greeting to finish. During play the next normal decision starts when the previous response's final
+spoken line STARTS and its tools are complete, overlapping model generation with actual playback.
+Newly verified situations are presented on the matching screen; further screen-changing edits wait for
+that presentation to finish, while the next decision can still be prepared during its final line.
+Read-only operations do not wait for that scene barrier. Optional explicit cues still time actions within a response.
+If tools are pending, a separate tools-disabled context can answer chat or make a timeless aside.
+It receives no current password, rule or browser state, and must not narrate an old snapshot as current.
+Unsubmitted asides are discarded if the operation finishes before their first line is generated.
+The native tool-call/result history stays intact. Short operations get an 800 ms execution grace period; longer ones allow up
+to two hosting continuations without chat. A spent topic produces no speech and waits for results or
+fresh chat rather than repeatedly calling the model. Game tools remain serialized.
+
+Tool timing is primarily prompted: connected edits/lookups can run immediately without narration.
+Omit `after_line` or use `0` for those actions; use `1–3` only to wait for a meaningful spoken beat in that
+same response. Later speech can play during the tool. Invalid or blocked explicit cues cannot execute
+their action. The original shared Shiori persona is preserved: lazy/chatty, smug, petty, sarcastic and
+a sore loser. Game presentation does not override it with a different host's personality. Speech is
+mostly direct observation, opinion and reaction; comparisons are occasional small asides rather than
+a sustained metaphor or a fictional name for the website. Game dialogue inserts a 300 ms inter-line
+pause; this does not change the shared tier-list pauses or split-sentence fragments.
+Scene notes track revealed rules and real regressions, plus the last verified game passage for continuity.
+Game chat supplies messages without mechanically prescribing a response from a bot role.
+The user's transcript is a structural reference only; see [presentation notes](game/PRESENTATION.md).
+Normal play defaults to proactive commentary even without new chat. With no speech queued,
+after two consecutive tool-only game decisions or a quiet gap of at least four seconds, the next
+decision becomes a connected tools-disabled audience passage. The passage must actually start playing before
+more silent solving is allowed; empty or Guard-blocked output cannot satisfy it. This cadence does
+not require narrating each action and is a silence safeguard, not a fixed one-joke-every-two-moves format.
+The browser only acknowledges playback start after Web Audio is unlocked; click **啟用聲音** if needed.
+Every decision sees playback state,
+new viewer chat and pending Whisper suggestions. Accelerate shortens commentary without skipping puzzles;
+Extend requests one conversational detour. Speech and model content are generated live.
+
+Evidence is saved under `game/runs/<timestamp>/`: decisions/tool results, generated audio, playback events,
+screenshots and `summary.json`. `completed: true` requires the real page's first 18 rules to pass and the
+ending to finish playing. Check `ttsEngines` to distinguish real school Qwen from explicit SAPI development
+runs. Custom output and a diagnostic decision limit are available via `--out directory --max-turns N`.
+
+On Windows, if 8080 is a reserved port (`EACCES`), use an available port consistently:
+
+```powershell
+$env:PORT = "18080"
+$env:AVATAR_URL = "http://localhost:18080"
+node avatar/start-school.mjs
+# Set AVATAR_URL in the Director terminal too, then run the selected activity.
+```
+
+New offline checks (no paid model calls):
+
+```powershell
+node avatar/speech-state.check.mjs
+node avatar/speech-http.check.mjs
+node agent/speech.check.mjs
+node game/browser.check.mjs
+node game/vision.check.mjs
+node game/presentation.check.mjs
+node game/agent.check.mjs
+```
+
+`plan.md` holds the delivery requirements; `progress.md` records verified progress and remaining blockers.
+
+`npm run check` runs all 18 model-free regression suites, including the existing tier-list/voice/chat/control
+checks and the new browser/vision/speech checks. On Windows, `npm run check:desk` additionally exercises the
+real desk, Live2D, SAPI playback, the full opening barrier, next-decision overlap with the actual final
+spoken line, speech-only hosting during a pending tool, optional speech cues, decoding failure, controls/chat and the
+return to tier-list mode. It uses protocol markers and never counts as a cloned-voice/model acceptance run.
+The actual validation status and external blockers are recorded in `tests/password-game-validation.json`.
+
+`node tests/audio-unlock.check.mjs` simulates an autoplay lock with a suspended native AudioContext, then
+checks actual click-to-enable playback/start/end acknowledgements using a silent local WAV. It calls no LLM or voice model.
+
+`node --env-file=.env tests/presentation-rehearsal.mjs --run` uses the configured Claude model for short
+text-only fixed-scenario rehearsals. It saves generated passages for qualitative review, without launching
+a browser, TTS or a game. It is separate from the model-free checks and full live acceptance.

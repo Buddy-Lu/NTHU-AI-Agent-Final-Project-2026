@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import { createSpeechState } from './speech-state.mjs';
+
+let clock = 0;
+const s = createSpeechState({ now: () => ++clock });
+const events = []; s.subscribe(e => events.push(e));
+s.register(1, { runId: 'a', lineId: '1:1', part: 0, parts: 2, text: 'first' });
+s.report(1, 'playing'); s.report(1, 'played');
+assert.equal(s.snapshot('a').lines[0].status, 'queued', 'first chunk ending cannot complete the logical line');
+s.register(2, { runId: 'a', lineId: '1:1', part: 1, parts: 2, text: 'second' });
+s.report(2, 'playing'); assert.equal(s.snapshot('a').lines[0].status, 'playing');
+s.report(2, 'played'); assert.equal(s.snapshot('a').lines[0].status, 'played');
+const n = events.length; s.report(2, 'played'); s.report(2, 'failed');
+assert.equal(events.length, n, 'duplicate/late reports do not alter terminal evidence');
+s.register(3, { runId: 'a', lineId: '1:2' }); s.report(3, 'failed');
+assert.equal(s.snapshot('a').lines[1].status, 'failed');
+s.register(4, { runId: 'b', lineId: '1:1' }); s.report(4, 'cancelled');
+assert.equal(s.snapshot('b').lines[0].status, 'cancelled');
+assert.equal(s.snapshot('a').lines.length, 2, 'runs are isolated');
+console.log('speech state ok: chunk grouping, failed/cancelled outcomes, duplicate reports and run isolation');

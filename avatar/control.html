@@ -36,10 +36,10 @@ html.embedded main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));ga
 </main>
 <script>
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const phaseNames={opening:'開場',rant:'卡片評論',chat:'等待聊天室',reaction:'回應聊天室',story:'分享故事',tangent:'回應岔題',fast:'快速排名',extend:'延長內容','final-board':'總結評比板',ending:'結尾'};
+const phaseNames={opening:'開場',rant:'卡片評論',chat:'等待聊天室',reaction:'回應聊天室',story:'分享故事',tangent:'回應岔題',fast:'快速排名',extend:'延長內容','final-board':'總結評比板',ending:'結尾',game:'遊戲決策'};
 let state=null,connected=false,sending=null,serverOffset=0,whisperRequest=null;
 function render(){
- const s=state,live=connected&&s?.status==='running';
+ const s=state,live=connected&&s?.status==='running',game=s?.activityName==='password-game';
  $('#indicator').classList.toggle('online',live);
  $('#connection-text').textContent=!connected?'Server 連線中斷，正在重新連接…':!s||s.status==='idle'?'Server 已連接 · 等待 Director':s.status==='disconnected'?'Director 已失聯':s.status==='completed'?'節目已結束':s.status==='error'?'節目因錯誤停止':'Director 已連接 · 節目進行中';
  $('#error').hidden=!s?.error;$('#error').textContent=s?.error||'';
@@ -57,6 +57,15 @@ function render(){
  $('#extend').disabled=!live||!s.canExtend||!!sending;
  $('#extend').textContent=sending==='extend'?'送出中…':s?.extend?.state==='completed'?'本段延長已完成':s?.extend?.state==='cancelled'?'本段延長已取消':s?.extended?'本段已延長':s?.extend?'等待延長生效':'延長本段';
  $('#extend-status').textContent=!live?'目前無法送出延長要求。':s.extend?.state==='cancelled'?'加速已取消尚未開始的延長內容。':s.extensionDone?'額外的 LLM 回合已播放完成。':s.extended?'後續聊天等待 8 秒，本段結束前會增加一個額外回合。':s.extend?'要求已收到，會在下一個回合邊界生效。':s.canExtend?'不改動卡片排名；下個段落恢復一般節奏。':'目前不接受延長；加速中的段落也不能延長。';
+ if(game){
+  $('#card').textContent=s.gameDetail||phaseNames[s.phase]||'遊戲進行中';
+  $('#segment-progress').textContent=`目前滿足 ${s.completed}／18 條`;
+  $('#total-progress').textContent='目標：前 18 關全部通過';
+  $('#activity').textContent=!live?(s.status==='completed'?'前 18 關與結尾已完成':'流程已停止'):s.activity==='tool'?`使用工具 · ${s.gameDetail||''}`:s.activity==='generating'?'Shiori 正在決策與生成台詞':'遊戲進行中';
+  $('#next').textContent=!live?(s.status==='completed'?'網站已確認所有前 18 條規則通過。':'查看終端與錯誤說明。'):s.accelerated?'縮短台詞與聊天，持續解題。':'工具操作與語音依各句的播放狀態協調。';
+  $('#speed-status').textContent=s.accelerated?'只縮短台詞，不跳過關卡。':'加速後持續解題，只縮短台詞與聊天。';
+  $('#extend-status').textContent=s.extended?'額外互動已安排。':'增加一次短互動，不修改遊戲結果。';
+ }
  const queued=(s?.whispers||[]).filter(w=>w.state==='queued').length;
  $('#whisper-send').disabled=!live||!s.canWhisper||!$('#whisper-text').value.trim()||!!sending||queued>=5;
  $('#whisper-send').textContent=sending==='whisper'?'送出中…':'送出提示';
@@ -66,6 +75,7 @@ function render(){
  $('#whispers').innerHTML=(s?.whispers||[]).slice(-5).reverse().map(w=>`<li><span>${esc(whisperLabels[w.state]||w.state)}</span><p>${esc(w.text)}</p></li>`).join('');
  const current=s?.segments?.findIndex(seg=>seg.id===s.segment?.id)??-1;
  $('#segments').innerHTML=s?.segments?.length?s.segments.map((seg,i)=>{const done=s.status==='completed'||s.phase==='final-board'||s.phase==='ending'||(current>=0&&i<current);return `<li class="${i===current?'current':''}"><span>${esc(seg.name)}</span><span>${i===current?'目前段落':done?'已完成':'待進行'} · ${seg.total} 張</span></li>`;}).join(''):'<li class="empty">尚無進行中的節目。</li>';
+ if(game)$('#segments').innerHTML=`<li class="current"><span>The Password Game</span><span>${s.completed}／18 條</span></li>`;
  countdown();
  if(parent!==window&&document.documentElement.classList.contains('embedded'))parent.postMessage({type:'shiori:control-state',status:connected?s?.status||'idle':'offline'},location.origin);
 }

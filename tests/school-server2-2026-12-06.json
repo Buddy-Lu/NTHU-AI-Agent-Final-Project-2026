@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-06",
+  "hub": "http://140.114.84.58:8085",
+  "directory": "shiori-tts-customvoice-20261206",
+  "health": {
+    "ok": true,
+    "mode": "qwen",
+    "gpu_uuid": "GPU-c352c17bac434e54",
+    "visible_gpus": 1,
+    "lease_deadline": 1796605579.8590634,
+    "idle_exit_seconds": 600,
+    "clone_style_supported": true,
+    "voices": [
+      "shiori"
+    ],
+    "model": "1.7B-CustomVoice",
+    "miopen_find_mode": "FAST",
+    "speaker_sha256": "cd3e21b89b7af0745fa41899693f3415592904e563865282abe97aff60a533e2"
+  },
+  "results": [
+    {
+      "name": "happy",
+      "text_characters": 44,
+      "style": "happy",
+      "audio_ms": 2640,
+      "generation_ms": 2816,
+      "round_trip_ms": 3896,
+      "audio_bytes": 126764,
+      "rms": 0.05861507019446745,
+      "peak": 0.5126953125,
+      "sha256": "e8256aa35c25da8e32adb168e9a0783532fc0cecbab15c133b4a033ed0f15268"
+    },
+    {
+      "name": "long",
+      "text_characters": 207,
+      "style": "happy",
+      "audio_ms": 16000,
+      "generation_ms": 15163,
+      "round_trip_ms": 17757,
+      "audio_bytes": 768044,
+      "rms": 0.05372188456795996,
+      "peak": 0.462890625,
+      "sha256": "f9d87e485ac95c180cdedb06f870294201609a1b311ace759691cfeb30090c2d"
+    },
+    {
+      "name": "sad",
+      "text_characters": 79,
+      "style": "sad",
+      "audio_ms": 5520,
+      "generation_ms": 4670,
+      "round_trip_ms": 6657,
+      "audio_bytes": 265004,
+      "rms": 0.08741796489137556,
+      "peak": 0.74755859375,
+      "sha256": "466e24a8e772e4ddfd76d60c40e9000b33e022a11359bfecbe78b059e585268b"
+    }
+  ],
+  "validation": {
+    "local_python": "20 tests, 4 skipped",
+    "node_school": "4 tests passed",
+    "remote_python": "14 tests, 1 skipped",
+    "sentence_segmentation": false,
+    "model_revision": "0c0e3051f131929182e2c023b9537f8b1c68adfe"
+  }
+}
