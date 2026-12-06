@@ -92,10 +92,10 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
     await publish({});
     await drain();
     await turn('opening', 'opening', lines(
-      'Open the stream, in this order: greet chat as they come in; explain tonight\'s game, a tier list where you rank',
-      `${cards.length} AI models on a board from S (the best) down to F (garbage), you judge and chat complains;`,
-      'ask chat if they are ready (and do not wait for an answer); then one jab and pull up the board.',
-      'Do not rank anything yet.', limit('opening')));
+      'You just went live and only a few people are in chat. Start the way a real streamer does: a casual first line, plain words, no big opener and no simile or metaphor.',
+      `Within a few lines let chat know what tonight is: a tier list where you rank ${cards.length} AI models from S (the best) down to F (garbage), and chat will complain about your picks.`,
+      'Add one small, ordinary remark about the moment (invent it; make it different each time), ask if people are ready, and do not wait for an answer. Then pull up the board.',
+      'Do not rank anything yet. Do not greet chat as a crowd or mock them as a group; there are only a few of them.', limit('opening')));
 
     let segment, tangent;
     for (const card of cards) {
@@ -184,7 +184,7 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
       tangent && 'You just wandered off topic. Drag yourself back to the tier list first.',
       'Every card is placed. Read out the final board from the top tier down, with a short jab where you feel like it. Name only these cards, in these tiers. Tiers not listed here are empty: never mention them or that they are empty.',
       ...board, limit('board')));
-    await turn('ending', 'ending', lines('The tier list is done. Wrap up the stream: talk your way out and say goodbye to your minions your way.', limit('ending')));
+    await turn('ending', 'ending', lines('The tier list is done. Wrap up the way a tired streamer would: react to how the board turned out, thank whoever stayed, say goodbye in plain words. No simile, no big speech.', limit('ending')));
     await publish({ status: 'completed', activity: 'completed' });
   } catch (e) {
     await publish({ status: 'error', activity: 'error', phaseEndsAt: null, error: e.message.slice(0, 1000) }).catch(() => {});
