@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="了解 Shiori AI VTuber 的實作流程、雙模式控制室、展示方式與合併進度。">
+  <title>Shiori｜讓 AI 有聲音、有表情地開台</title>
+  <style>
+    :root { color-scheme: light; --ink:#253339; --muted:#607076; --paper:#f6f5f0; --accent:#256c60; --line:#dbe2dc; }
+    * { box-sizing:border-box; }
+    html { scroll-behavior:smooth; scroll-padding-top:24px; }
+    body { margin:0; background:var(--paper); color:var(--ink); font:17px/1.95 system-ui,-apple-system,"Microsoft JhengHei",sans-serif; }
+    #progress { position:fixed; top:0; left:0; height:3px; background:var(--accent); width:0; z-index:10; }
+    main { max-width:900px; margin:auto; padding:68px 30px 80px; }
+    header { border-bottom:1px solid var(--line); padding-bottom:32px; margin-bottom:30px; }
+    .eyebrow { color:var(--accent); font-size:12px; letter-spacing:.14em; font-weight:700; }
+    h1 { font-size:clamp(32px,6vw,52px); line-height:1.28; letter-spacing:-.04em; margin:18px 0; }
+    h2 { font-size:25px; line-height:1.5; margin:0 0 16px; letter-spacing:-.02em; }
+    h2 span { color:var(--accent); font-size:14px; margin-right:14px; }
+    h3 { font-size:19px; margin:20px 0 8px; }
+    p { margin:12px 0; }
+    .lead { max-width:720px; font-size:20px; color:var(--muted); }
+    .meta { font-size:13px; color:var(--muted); }
+    a { color:var(--accent); text-underline-offset:4px; }
+    nav { display:flex; flex-wrap:wrap; gap:8px 20px; font-size:14px; margin:24px 0 38px; }
+    section { margin:0 0 46px; }
+    .note { border-left:3px solid var(--accent); background:#eaf0e9; padding:15px 20px; margin:22px 0; }
+    .note p { margin:0; }
+    .flow { list-style:none; padding:0; display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin:24px 0; }
+    .flow li { border:1px solid var(--line); border-radius:8px; padding:14px 10px; background:#fff; font-size:14px; line-height:1.7; }
+    .flow b { display:block; color:var(--accent); font-size:12px; margin-bottom:6px; }
+    .flow small { color:var(--muted); }
+    code { background:#e6eae4; border-radius:3px; padding:2px 5px; font:14px/1.7 ui-monospace,Consolas,monospace; overflow-wrap:anywhere; }
+    pre { background:#202f32; color:#e6f3eb; border-radius:8px; padding:20px; overflow:auto; line-height:1.8; }
+    pre code { background:none; padding:0; color:inherit; overflow-wrap:normal; }
+    .table-wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:15px; line-height:1.8; }
+    th,td { text-align:left; padding:13px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+    th { background:#eaf0e9; white-space:nowrap; }
+    .tag { font-size:12px; border:1px solid #b4cbb9; padding:2px 7px; border-radius:4px; white-space:nowrap; color:#25604b; }
+    .pending { color:#356bb8; border-color:#b8ccec; }
+    .missing { color:#b64b56; border-color:#e1b9be; }
+    .planned { color:#826329; border-color:#d4c49c; }
+    li { margin:8px 0; }
+    details { border:1px solid var(--line); padding:12px 18px; border-radius:6px; margin:12px 0; background:#fff; }
+    summary { cursor:pointer; font-weight:600; }
+    footer { border-top:1px solid var(--line); padding-top:22px; color:var(--muted); font-size:13px; }
+    @media(max-width:600px) { main { padding:40px 20px; } body { font-size:16px; } .flow { grid-template-columns:1fr; } .flow li { display:flex; gap:12px; align-items:baseline; } .flow b { min-width:54px; } th,td { padding:10px 8px; } }
+    @media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+    @media print { body { background:white; font-size:11pt; } main { padding:0; } nav,#progress { display:none; } section { break-inside:avoid; margin-bottom:24px; } pre { white-space:pre-wrap; } }
+  </style>
+</head>
+<body>
+<div id="progress" aria-hidden="true"></div>
+<main>
+  <header>
+    <div class="eyebrow">NTHU · AGENTIC AI · FINAL PROJECT 2026</div>
+    <h1>Shiori：讓 AI 有聲音、<br>有表情地開台。</h1>
+    <p class="lead">用即時 LLM 台詞、Live2D、Tier List 與聊天室組成一場可由人介入的虛擬直播。本頁說明程式已經做到的事，以及仍待完成的部分。</p>
+    <p class="meta">繁體中文導讀 · 更新 2026.11.30 · main 基準 795e6e2 · 包含本次 Control Room PR 的實作</p>
+  </header>
+  <nav aria-label="文章目錄"><a href="#idea">專案目標</a><a href="#pipeline">資料流程</a><a href="#implementation">程式分工</a><a href="#agent">Agent 在哪裡</a><a href="#status">目前進度</a><a href="#run">怎麼測試</a><a href="#next">下一步</a><a href="architecture.html">可編輯架構圖</a></nav>
+  <section id="idea">
+    <h2><span>01</span>這個專案在做什麼？</h2>
+    <p>Shiori 是一個由程式驅動的 AI VTuber。觀眾看到 Live2D 角色，聽到合成語音；Voice Agent 根據腳本、觀眾訊息、單場歷史與人設素材，組織新的英文台詞並選擇表情與動作。她的人設偏自信、愛吐槽，重點是形成連續的角色表演。</p>
+    <p>目前的節目主題是 AI 模型 Tier List。卡片順序與最終排名由腳本固定，LLM 決定講法、反應及表演標籤；這是腳本編排的互動節目，還沒有通用的自主遊戲決策 Agent。</p>
+    <div class="note"><p><strong>這次的進展：</strong>首頁已整合角色、Tier List、聊天室和雙模式控制室。進度、Skip、Extend、Whisper，以及原有手動表情和衣裝操控都已實作，等待本次 PR 合併。學校 GPU TTS 是另一個尚未合併的 PR #12。本頁是核對快照，狀態不會自動更新。</p></div>
+  </section>
+  <section id="pipeline">
+    <h2><span>02</span>一場節目怎麼推進？</h2>
+    <ol class="flow" aria-label="由左至右的資料處理流程">
+      <li><b>01 內容</b><div>腳本與聊天室<br><small>卡片、故事、已審核觀眾訊息</small></div></li>
+      <li><b>02 編排</b><div>Director 逐回合執行<br><small>共用單場歷史，讀取人工控制</small></div></li>
+      <li><b>03 生成</b><div>Voice LLM 與 Guard<br><small>新台詞、表情和排名動作標籤</small></div></li>
+      <li><b>04 合成</b><div>解析標籤並合成語音<br><small>保存音檔，推播 SSE 事件</small></div></li>
+      <li><b>05 演出</b><div>模型、字幕與評比板<br><small>播放完成才進入下一回合</small></div></li>
+    </ol>
+    <p>Director 依序執行開場、卡片評論、聊天等待、觀眾回應或故事、岔題、最終評比板和結尾。腳本化 Bot cue 與經 Guard 審核的 Twitch 訊息都可以成為下一輪素材；Bot cue 本身不是另一個 LLM Agent。</p>
+    <p><code>parseLine()</code> 將台詞標籤拆為文字、語氣、表情、動作與 board moves。Speech Guard 審核逐句輸出，Server 透過 <code>/say</code> 合成音訊，再送給播放器。表情與卡片動作等對應片段開始播放才執行，避免文字先到、聲音還沒準備好時就提前動作。</p>
+    <p>播放器以 <code>/clip-started</code>、<code>/clip-ended</code> 回報狀態，Director 透過 <code>/idle</code> 確認目前回合已播完。這個回合邊界也是 Skip、Extend 生效的位置，因此不會截斷正在播出的句子。</p>
+  </section>
+  <section id="implementation">
+    <h2><span>03</span>程式如何分工？</h2>
+    <div class="table-wrap"><table><thead><tr><th>位置</th><th>工作與限制</th></tr></thead><tbody>
+      <tr><td><code>script/</code>、<code>persona/</code></td><td>固定卡片、順序、排名、Bot cues，以及故事和笑話素材；目前沒有 LLM 規劃介面。</td></tr>
+      <tr><td><code>chat/</code>、<code>agent/guard.mjs</code></td><td>腳本化 Bot、唯讀 Twitch 輸入與安全審核；真實觀眾訊息通過 Guard 才顯示並送入下一輪。</td></tr>
+      <tr><td><code>director/director.mjs</code></td><td>節目排程、單場 history、播放等待，以及加速、延長、Whisper 的回合整合。</td></tr>
+      <tr><td><code>director/control.mjs</code>、<code>control-client.mjs</code></td><td>單場控制狀態、HTTP／SSE、心跳、控制與提示交付；20 秒失聯時停用控制，不持久保存狀態。</td></tr>
+      <tr><td><code>agent/voice.mjs</code></td><td>人設、LLM 串流、標籤解析、長句分段與輸出審核。預設 <code>claude-sonnet-5-5</code>，可由 <code>VOICE_MODEL</code> 覆寫。</td></tr>
+      <tr><td><code>avatar/serve.mjs</code>、<code>tts.mjs</code></td><td>預設 8080 的 HTTP Server、播放佇列與語音引擎。主線已有 Colab Qwen、Windows SAPI、macOS say 及可選 Edge 路徑。</td></tr>
+      <tr><td><code>avatar/catalog.mjs</code>、<code>board.mjs</code></td><td>表情、動作、特效與參數驗證；Tier Board 專用狀態與抓取、懸停、放置工具。</td></tr>
+      <tr><td><code>avatar/index.html</code></td><td>整合工作台：左側角色與聊天室，中間 Tier List，右側雙模式控制室；窄螢幕直向排列。</td></tr>
+      <tr><td><code>avatar/avatar.html</code>、<code>board.html</code>、<code>chat.html</code>、<code>control.html</code></td><td>可獨立開啟的模型、評比板、聊天室和節目控制。整合頁只載入一個模型播放器，手動控制也操作同一個模型。</td></tr>
+    </tbody></table></div>
+    <h3>控制室的兩種模式</h3>
+    <p><strong>節目控制</strong>顯示目前段落、卡片、完成數與生成／播放狀態。只有固定的聊天等待有倒數；LLM 生成和語音播放沒有推估剩餘秒數。</p>
+    <div class="table-wrap"><table><thead><tr><th>功能</th><th>實際行為</th></tr></thead><tbody>
+      <tr><td>Skip／加速本段</td><td>目前回合完整播完後，本段剩餘卡片改為最多一行 LLM 台詞快速排名；不略過最終排名。下一段恢復正常。</td></tr>
+      <tr><td>Extend／延長本段</td><td>每段最多一次；本段結束前增加一個 LLM 故事／延伸回合，後續聊天等待改為 8 秒。尚未開始的延長內容可被加速取消。</td></tr>
+      <tr><td>Whisper／私下提示</td><td>每則最多 500 字、最多 5 則待處理；在下一個尚未開始的 LLM 回合交付。提示不直接顯示於聊天室或朗讀，Shiori 可依提示生成回應。</td></tr>
+    </tbody></table></div>
+    <p><strong>角色操控</strong>保留原首頁的表情、強度、特效、動作、視線、衣裝、姿勢、嘴型、重設與輸入文字朗讀。面板可獨立捲動；切換模式會保留輸入與模型狀態，不重載音訊。這是直接角色工具控制，尚未實作情緒 meters、emotion nudge 或 Chaos Dial。</p>
+    <p>「專注舞台」隱藏右側控制室並放大展示區。OBS 可沿用獨立模型、評比板和聊天室頁面；整合工作台包含私下提示等操作內容，擷取畫面時需選擇適合的頁面。</p>
+  </section>
+  <section id="agent">
+    <h2><span>04</span>它的「AI Agent」成分在哪裡？</h2>
+    <p>Voice Agent 讀取當前卡片、節目指令、已審核觀眾訊息、單場 history 與人設素材，生成新台詞並選擇有限的表情、動作及 board tags。程式驗證和執行工具，播放結果再決定 Director 何時進入下一輪。Guard 則分別審核輸入與輸出。</p>
+    <p>節目順序和最終排名由腳本約束；Director 目前是程式編排器，沒有 LLM Planner 或獨立 Game Agent。報告可以展示「新觀眾訊息／Whisper → 下一輪生成改變 → 表情與語音演出 → 回到節目主線」，並清楚說明哪些決策由腳本固定。</p>
+    <p>同一場的對話 history 與素材使用次數只保存在記憶體，沒有跨場記憶。手動「朗讀文字」直接使用 TTS，適合檢查播放；正式 Agent 展示應啟動 Director 或 Voice Agent。包含加速、延長和 <code>--dry</code> 在內的生成流程仍呼叫真實 LLM，沒有預設台詞展示模式。</p>
+  </section>
+  <section id="status">
+    <h2><span>05</span>目前進度與合併狀態</h2>
+    <div class="table-wrap"><table><thead><tr><th>能力</th><th>狀態</th></tr></thead><tbody>
+      <tr><td>Voice Agent、Guard、腳本、Persona、Director 基礎流程</td><td><span class="tag">已在 main</span> 台詞仍需有效 Anthropic 金鑰和模型存取權。</td></tr>
+      <tr><td>Live2D、Tier Board、Bot Chat、唯讀 Twitch 輸入</td><td><span class="tag">已在 main</span> 模型需能載入外部圖形函式庫；Twitch 需指定頻道。</td></tr>
+      <tr><td>雙模式控制室、Skip、Extend、Whisper、8080 整合工作台</td><td><span class="tag pending">本次 PR 待合併</span> 已實作並完成相關回歸檢查與瀏覽器操作驗證。</td></tr>
+      <tr><td>學校 JupyterHub GPU TTS</td><td><span class="tag pending">PR #12 待合併</span> 為另一條分支，CPU 音訊往返已驗證；Qwen GPU inference 仍待空閒卡實測。</td></tr>
+      <tr><td>單場與跨場記憶</td><td><span class="tag planned">部分實作</span> 目前只有單場記憶，沒有持久化。</td></tr>
+      <tr><td>Plan Mode、LLM Planner、Emotion Engine、通用 Game Agent</td><td><span class="tag missing">尚未實作</span> 表情標籤與手動按鈕不等同獨立情緒系統。</td></tr>
+    </tbody></table></div>
+    <p>互動架構圖以紅色標示未實作、藍色標示已實作但未 merge、綠色標示已在 main 的完成能力；黃色是部分實作，灰色是外部整合。每個模組保留程式碼依據與限制，避免把目標架構當成已完成的現況。</p>
+  </section>
+  <section id="run">
+    <h2><span>06</span>如何測試這個版本？</h2>
+    <h3>啟動 8080 工作台</h3>
+    <p>使用 Node 24，安裝相依套件。在 Windows 可暫用 SAPI 檢查聲音、模型與控制介面：</p>
+    <pre><code>npm install
+$env:PORT="8080"
+$env:TTS_ENGINE="sapi"
+node --env-file=.env avatar/serve.mjs</code></pre>
+    <p>先依 README 在本機未追蹤的 <code>.env</code> 設定 <code>ANTHROPIC_API_KEY</code>；上方指令也從該檔載入語音設定。開啟 <a href="http://localhost:8080/">http://localhost:8080/</a>，等角色載入後按「啟用聲音」。只保留一個模型播放頁，關閉舊模型分頁，避免同一段音訊播放兩次。</p>
+    <p>切到「角色操控」，先按表情與衣裝按鈕，再輸入自己的文字並按「朗讀文字」。這步直接走 TTS；SAPI 音色與 Qwen 克隆聲線不同，且不處理 Qwen 的語氣指示。原本獨立的手動頁仍可從 <a href="http://localhost:8080/avatar.html">/avatar.html</a> 使用。</p>
+    <h3>測試真實 Agent 與節目控制</h3>
+    <p>另外開啟 PowerShell，使用同一個儲存庫並確認有效的 Anthropic 金鑰。以下選取五張卡片、跨兩個段落，所有台詞由 LLM 生成：</p>
+    <pre><code>$env:AVATAR_URL="http://localhost:8080"
+node director/director.mjs astra sol mistral qwen kimi</code></pre>
+    <ol>
+      <li>在「節目控制」觀察生成、播放、等待聊天、完成卡片數是否隨流程更新。</li>
+      <li>第一段按 Extend，確認要求先等待回合邊界，再出現額外 LLM 回合；不要在同一段接著按 Skip，避免取消尚未開始的延長內容。</li>
+      <li>送出一則自己的 Whisper，確認從待處理變成已交付，且不直接出現在聊天室；觀察下一輪生成是否受提示影響。</li>
+      <li>第二段按 Skip，確認目前回合完整播放、本段剩餘卡片快速排名，最後卡片仍落在腳本指定的 tier。</li>
+      <li>切到「角色操控」再切回，確認模型、輸入與進度沒有被重置。</li>
+    </ol>
+    <details><summary>只想測一個 Voice Agent 話題？</summary><pre><code>node agent/voice.mjs "rant about final projects"</code></pre><p>這會呼叫 Voice LLM 與 Guard，再送入現有播放器。<code>--dry</code> 仍呼叫 LLM，只跳過音訊交付；不要把它當作不呼叫模型的展示模式。</p></details>
+    <details><summary>回歸檢查與語音環境限制</summary><pre><code>node director/control.check.mjs
+node director/director.check.mjs
+node agent/voice.check.mjs
+node agent/guard.check.mjs
+node avatar/catalog.check.mjs
+node avatar/board.check.mjs</code></pre><p>這些檢查不需要正式生成台詞；控制檢查包含 HTTP、SSE、失聯、重送、提示交付及最終排名。聊天室、Twitch、腳本與 Persona 另有各自的 <code>*.check.mjs</code>。</p><p>Colab 克隆聲線依 <code>avatar/COLAB.md</code> 設定。<code>avatar/tts.check.mjs</code> 會讀取使用者的 <code>.claude.json</code> 並啟動 colab-mcp，需要先準備相符環境；不能因缺少連線設定就判定播放演算法有錯。學校 TTS 的設定與驗證限制另見 PR #12。</p></details>
+  </section>
+  <section id="next">
+    <h2><span>07</span>下一步先完成什麼？</h2>
+    <p>先做可重複的短場驗收：使用少量卡片，展示真實 LLM 生成、Whisper 影響下一輪、Extend 增加內容、Skip 維持最終排名，以及整合頁不中斷播放。觀察從輸入到第一句聲音的等待、句間空白、台詞與表情同步，並留下實際失敗紀錄。</p>
+    <p>下一個可測試功能可從「Plan Mode 的最小版本」開始：產生並編輯卡片清單、順序與段落，先通過既有腳本驗證，再交給 Director。獨立 Emotion Engine、跨場記憶與通用遊戲 Agent 都應各自定義輸入、狀態與驗收行為，逐步加入。</p>
+  </section>
+  <footer><p>依據：README.md、director/、script/、persona/、chat/、agent/voice.mjs、agent/guard.mjs、avatar/serve.mjs、avatar/tts.mjs、avatar/catalog.mjs、avatar/board.mjs、avatar/ 的五個頁面，以及 spec/spec.tex。main 基準為 795e6e2；本次新功能標示為待合併。</p><p>Live2D 模型：Alexia · Kyoki Studio（@IamKyoki）。本頁保留原導讀樣式，不使用外部字型、圖片或框架；直接開啟 HTML 即可閱讀。</p></footer>
+</main>
+<script>
+  function updateProgress() {
+    const distance = document.documentElement.scrollHeight - innerHeight;
+    document.getElementById('progress').style.width = (distance > 0 ? scrollY / distance * 100 : 100) + '%';
+  }
+  addEventListener('scroll', updateProgress, { passive:true });
+  addEventListener('resize', updateProgress);
+  updateProgress();
+</script>
+</body>
+</html>

@@ -1,0 +1,865 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shiori 架構圖</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#253047;font:16px/1.6 system-ui,"Microsoft JhengHei",sans-serif}header{padding:22px max(24px,calc((100% - 1440px)/2));background:white;border-bottom:1px solid #e0e5ec}h1{font-size:25px;margin:0 0 6px;letter-spacing:-.6px}p{margin:6px 0;color:#6c7789;font-size:14px}.legend{display:flex;gap:16px;flex-wrap:wrap}.legend span{white-space:nowrap}.legend i{display:inline-block;width:9px;height:9px;background:currentColor;border-radius:3px;margin-right:6px}button,input,select,textarea{font:inherit;border:1px solid #d4dae4;border-radius:7px;padding:7px 12px;background:white;color:inherit}button{cursor:pointer;font-size:14px}button:hover{background:#eef2fa}button:disabled{opacity:.4;cursor:default}button:focus-visible{outline:3px solid #a7bcff;outline-offset:2px}nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;align-items:center}.primary{background:#3458bd;color:white;border-color:#3458bd}.primary:hover{background:#294aa8}#hint{color:#3458bd;font-size:13px}main{max-width:1488px;margin:auto;padding:32px 24px}.intro{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}.intro p{margin:0}.toggle{display:flex;align-items:center;gap:7px;font-size:14px;white-space:nowrap}.toggle input{width:auto;margin:0}.board{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:'planning director generation' 'content runtime presentation';gap:92px 60px;isolation:isolate}.group{position:relative;z-index:1;background:#fff;border:1px solid #dce2eb;border-radius:12px;padding:18px;box-shadow:0 2px 5px #25304703;min-width:0;align-self:stretch}.group-heading{display:flex;align-items:center;gap:8px;margin-bottom:3px}.group h2{font-size:18px;line-height:1.5;margin:0;flex:1}.group-heading button{padding:2px 6px;border:0;color:#8a95a7;background:transparent;font-size:12px}.group-count{color:#8490a2;font-size:13px}.summary{font-size:13px;line-height:1.8;margin-bottom:15px}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-content:start}.card{border:1px solid #dfe5ed;border-top:3px solid var(--status-color);background:#fff;border-radius:7px;text-align:left;padding:11px 12px;min-width:0;min-height:114px;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:5px;white-space:normal;overflow-wrap:anywhere}.card:hover{border-color:var(--status-color);background:#fafbff}.card strong{font-size:14px;font-weight:650;line-height:1.5;color:#253047}.card .subtitle{font-size:12px;line-height:1.7;color:#718096}.badge{font-size:11px;line-height:1.4;color:var(--status-color);background:var(--status-pale);padding:2px 5px;border-radius:3px}.dependencies{font-size:12px;line-height:1.8;margin:16px 0 0;padding-top:10px;border-top:1px solid #edf0f5;color:#7b8799}.dependencies b{font-weight:500;color:#536782}.empty{grid-column:1/-1;padding:16px;font-size:13px;color:#8793a5;text-align:center;border:1px dashed #dce2eb;border-radius:7px}.connections{position:absolute;inset:0;z-index:0;width:100%;height:100%;overflow:visible;pointer-events:none}.connections text{font:12px system-ui,"Microsoft JhengHei",sans-serif;fill:#687b97;paint-order:stroke;stroke:#f5f7fa;stroke-width:8px;stroke-linejoin:round}.diagram-note{font-size:13px;color:#8893a5;margin-top:24px}dialog{padding:0;border:1px solid #dce2eb;border-radius:12px;width:min(490px,calc(100vw - 32px));max-height:90vh;color:#253047;box-shadow:0 15px 70px #25304730}dialog::backdrop{background:#25304750}form{padding:22px}form h2{font-size:19px;margin:0 0 16px}.dialog-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}.dialog-heading button{padding:4px 9px;border:0}.field{display:block;font-size:13px;color:#67758a;margin:12px 0}input,textarea,select{width:100%;margin-top:5px;font-size:14px}textarea{height:100px;resize:vertical}.form-actions{display:flex;justify-content:space-between;gap:10px;margin-top:20px}.danger{color:#c04d59}.evidence{font-size:12px;color:#7c899b;background:#f6f8fb;padding:10px;border-radius:6px;overflow-wrap:anywhere}.dependency-list{display:grid;gap:8px;margin-bottom:18px}.dependency-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px;background:#f6f8fb;border-radius:7px;font-size:13px}.dependency-row small{display:block;color:#7c899b;margin-top:3px}.dependency-row button{padding:3px 8px}.alert{color:#b4414e;font-size:13px;min-height:20px}.form-help{font-size:12px;color:#7b8799}.unsaved{font-size:12px;color:#9b7538}.no-lines .connections{display:none}.group.new-group{grid-area:auto}a{color:#3458bd}@media(max-width:1150px){.board{column-gap:40px;row-gap:80px}.cards{grid-template-columns:1fr}.card{min-height:88px}.group{padding:15px}.group h2{font-size:17px}}@media(max-width:760px){header{padding:18px}h1{font-size:22px}main{padding:22px 16px}.board{grid-template-columns:1fr;grid-template-areas:'planning' 'content' 'director' 'generation' 'runtime' 'presentation';gap:18px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.connections{display:none}.intro{align-items:flex-start;gap:15px}.intro p{font-size:13px}.legend{gap:8px 12px;font-size:12px}.group{padding:17px}.toggle{display:none}.diagram-note{font-size:12px}.card{min-height:108px}.group h2{font-size:18px}}@media print{nav,.intro,.group-heading button,.diagram-note{display:none}header{padding:8px}main{padding:16px 0}.board{gap:50px 35px;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:'planning director generation' 'content runtime presentation'}.group{break-inside:avoid;box-shadow:none}.card{min-height:80px}.cards{grid-template-columns:1fr}body{background:white}}
+</style>
+<header>
+<h1>Shiori 系統架構圖</h1>
+<p>大區塊看分工，小方格看模組；只連接區塊之間的主要依賴。點選小方格即可編輯。</p>
+<p class="legend"><span style="color:#d25660"><i></i>尚未實作</span><span style="color:#4178cf"><i></i>尚未 merge</span><span style="color:#26846a"><i></i>完成</span><span style="color:#b38a24"><i></i>部分實作</span><span style="color:#7e8799"><i></i>外部整合</span></p>
+<p>2026-11-30 核對快照：main 795e6e2；Control Room 與整合工作台已實作、待合併（藍色）。學校 TTS 另見 PR #12。狀態不會自動更新。</p>
+<nav><button id="add">＋ 模組</button><button id="add-group">＋ 分類</button><button id="dependencies">編輯區塊依賴</button><button id="undo">復原</button><button id="save" class="primary">下載修改後的 HTML</button><span id="hint" role="status"></span></nav>
+</header>
+<main><div class="intro"><p>依賴方向沿箭頭閱讀；每個小方格的色彩代表實作進度。</p><label class="toggle"><input id="show-lines" type="checkbox" checked>顯示區塊連線</label></div><div class="board" id="board"><svg class="connections" id="connections" xmlns="http://www.w3.org/2000/svg" aria-label="大區塊之間的依賴關係"></svg><div id="groups" style="display:contents"></div></div><p class="diagram-note">連線只標示主要流程；各區塊下方也列出依賴。窄視窗會改為直向排列，使用文字顯示關係。修改後請下載 HTML 保存。</p></main>
+<dialog id="editor"><form id="edit-form"><div class="dialog-heading"><h2 id="edit-title">編輯模組</h2><button type="button" id="close" aria-label="關閉編輯">✕</button></div><div id="fields"></div><p class="alert" id="edit-error"></p><div class="form-actions"><button type="button" id="remove" class="danger">刪除</button><button type="submit" class="primary">套用</button></div></form></dialog>
+<dialog id="dependency-editor"><form id="dependency-form"><div class="dialog-heading"><h2>區塊依賴關係</h2><button type="button" id="close-dependencies" aria-label="關閉依賴編輯">✕</button></div><div id="dependency-list" class="dependency-list"></div><label class="field">起點區塊<select id="dep-source"></select></label><label class="field">終點區塊<select id="dep-target"></select></label><label class="field">關係說明<input id="dep-label" value="提供資料" maxlength="50"></label><p class="alert" id="dep-error"></p><p class="form-help">箭頭由提供資料／發出指令的一方，指向使用它的區塊。只保留大區塊關係。</p><button type="submit" class="primary">新增依賴</button></form></dialog>
+<!-- 架構資料：Codex 與使用者皆可修改此 JSON。 -->
+<script id="architecture-data" type="application/json">{
+  "schemaVersion": 1,
+  "title": "Shiori 系統架構",
+  "provenance": {
+    "verifiedAt": "2026-11-30",
+    "repository": "Buddy-Lu/NTHU-AI-Agent-Final-Project-2026",
+    "mainSha": "795e6e2cf831856bdbadda069c109dddecde34d5",
+    "localSha": "d0a9021",
+    "localBranch": "codex/control-room",
+    "pullRequests": [
+      {
+        "number": 12,
+        "title": "Add school server TTS connection",
+        "state": "open",
+        "merged": false,
+        "url": "https://github.com/Buddy-Lu/NTHU-AI-Agent-Final-Project-2026/pull/12"
+      }
+    ],
+    "note": "以 origin/main 795e6e2 與本次 Control Room / 整合工作台變更核對。藍色為已實作但尚未合併 main；PR #12 的學校 TTS 為另一條分支。本頁為快照，不會自動更新 GitHub 狀態。"
+  },
+  "layers": [
+    {
+      "id": "input",
+      "name": "INPUT & CONTENT",
+      "label": "輸入與內容"
+    },
+    {
+      "id": "control",
+      "name": "ORCHESTRATION",
+      "label": "中央控制"
+    },
+    {
+      "id": "agent",
+      "name": "AGENT & PROCESSING",
+      "label": "Agent 與台詞處理"
+    },
+    {
+      "id": "tool",
+      "name": "SERVER & TOOLS",
+      "label": "伺服器與工具"
+    },
+    {
+      "id": "presentation",
+      "name": "PRESENTATION",
+      "label": "畫面呈現"
+    },
+    {
+      "id": "output",
+      "name": "STREAM OUTPUT",
+      "label": "直播輸出"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "script",
+      "title": "Stream Script",
+      "subtitle": "固定直播腳本與 cue",
+      "layer": "input",
+      "status": "merged",
+      "x": 30,
+      "y": 40,
+      "source": "script/script.mjs",
+      "description": "從 script.json 載入 segments、cards、cues，決定卡片順序、tier 與 bot 台詞；目前沒有 LLM 規劃介面。",
+      "evidence": "PR #8 已合併；loadScript()、showOrder()、checkScript()。",
+      "group": "content"
+    },
+    {
+      "id": "twitch",
+      "title": "Twitch Chat",
+      "subtitle": "真實觀眾 · 唯讀 IRC",
+      "layer": "input",
+      "status": "merged",
+      "x": 30,
+      "y": 220,
+      "source": "chat/twitch.mjs",
+      "description": "匿名接收 Twitch 訊息，重連後繼續接收；不向 Twitch 發送訊息。Director 透過 --twitch 選擇頻道。",
+      "evidence": "PR #6 已合併；connectTwitch()、createInbox()。",
+      "group": "content"
+    },
+    {
+      "id": "bots",
+      "title": "Bot Chat",
+      "subtitle": "腳本化聊天室",
+      "layer": "input",
+      "status": "merged",
+      "x": 30,
+      "y": 580,
+      "source": "chat/chat.mjs",
+      "description": "runCues() 按 rant / pause 階段播放固定 cue；角色有 backseater、spoiler、troll、bait、joker。訊息送入 overlay，也成為 Director 下一回合的素材。",
+      "evidence": "PR #3、#5、#8 已合併；Bot cue 並非獨立 LLM agent。",
+      "group": "content"
+    },
+    {
+      "id": "persona",
+      "title": "Persona DB",
+      "subtitle": "故事、笑話 · JSON",
+      "layer": "input",
+      "status": "merged",
+      "x": 30,
+      "y": 760,
+      "source": "persona/persona.mjs",
+      "description": "按 tags 與本場使用次數挑選故事及笑話。計數只存在記憶體，跨場不保存。基本人設 prompt 仍位於 voice.mjs。",
+      "evidence": "PR #4 已合併；pickStory()、pickJokes()、storyNote()、jokeNote()。",
+      "group": "content"
+    },
+    {
+      "id": "in-guard",
+      "title": "Chat Guard",
+      "subtitle": "觀眾訊息審核",
+      "layer": "control",
+      "status": "merged",
+      "x": 330,
+      "y": 220,
+      "source": "agent/guard.mjs",
+      "description": "Twitch 訊息先通過第二個模型審核，再進入 inbox 與聊天室 overlay。createGate() 保持輸入順序並限制待處理數。預設 GUARD_MODEL 為 claude-haiku-5-5。",
+      "evidence": "PR #7 已合併；Director 中的 viewers / createGate()。",
+      "group": "content"
+    },
+    {
+      "id": "director",
+      "title": "Director / Orchestrator",
+      "subtitle": "回合、排程與節目流程",
+      "layer": "control",
+      "status": "merged",
+      "x": 330,
+      "y": 400,
+      "source": "director/director.mjs",
+      "description": "主線已有固定腳本驅動的 opening → 卡片評論 → 聊天／回應／故事 → 岔題 → 最終評比板 → 結尾。透過 /idle 等待目前回合播放完畢。本次 PR 加上控制回合邊界、加速、延長與 Whisper；Plan Mode 與獨立情緒狀態仍未實作。",
+      "evidence": "基礎 Director 已於 PR #11 合併；本次擴充見 director/director.mjs、director/control-client.mjs、director/control.check.mjs。",
+      "group": "director"
+    },
+    {
+      "id": "memory",
+      "title": "Stream Memory",
+      "subtitle": "單場 conversation history",
+      "layer": "control",
+      "status": "partial",
+      "x": 330,
+      "y": 760,
+      "source": "director/director.mjs",
+      "description": "runShow() 建立共用 history 陣列，talk() 每回合接續並追加對話。這是單場記憶體中的 history，沒有獨立持久化記憶服務，也沒有跨場記憶。",
+      "evidence": "已有共享 history；persona 故事與笑話計數也只維持單場。原圖黃色保留為部分實作。",
+      "group": "content"
+    },
+    {
+      "id": "voice",
+      "title": "Voice Agent · Sonnet",
+      "subtitle": "LLM 台詞與表情標籤",
+      "layer": "agent",
+      "status": "merged",
+      "x": 630,
+      "y": 400,
+      "source": "agent/voice.mjs",
+      "description": "串流生成英文台詞、delivery、emotion、gesture、laugh 與 board tags。VOICE_MODEL 可覆寫；程式預設 claude-sonnet-5-5。Director 包含加速與延長的回合都呼叫真實 Voice LLM／Guard，沒有預設台詞展示模式。",
+      "evidence": "主線 795e6e2；talk() 的 model 預設為 claude-sonnet-5-5。",
+      "group": "generation"
+    },
+    {
+      "id": "parser",
+      "title": "Tag Parser & Delivery",
+      "subtitle": "表情命令與 board tags",
+      "layer": "agent",
+      "status": "merged",
+      "x": 630,
+      "y": 580,
+      "source": "agent/voice.mjs",
+      "description": "parseLine() 將標籤轉為 avatar 工具及 board moves；steady() 限制回合中的表情切換；chunks() 切長句。表情標籤功能已有，但不是規格中的獨立 Emotion Engine。",
+      "evidence": "PR #10 已合併；parseLine()、steady()、chunks()。",
+      "group": "generation"
+    },
+    {
+      "id": "out-guard",
+      "title": "Speech Guard",
+      "subtitle": "台詞輸出審核",
+      "layer": "agent",
+      "status": "merged",
+      "x": 630,
+      "y": 760,
+      "source": "agent/guard.mjs",
+      "description": "Voice Agent 逐句呼叫 guard；被擋台詞不播放也不顯示字幕，但仍可執行對應 board moves。",
+      "evidence": "PR #7 已合併；voice.mjs 的 emit()、post() 與 guardLine。",
+      "group": "generation"
+    },
+    {
+      "id": "server",
+      "title": "Avatar Server",
+      "subtitle": "HTTP API · SSE · 播放佇列",
+      "layer": "tool",
+      "status": "merged",
+      "x": 930,
+      "y": 400,
+      "source": "avatar/serve.mjs",
+      "description": "預設 http://localhost:8080/。接收 /say、/cmd、/chat、/board，透過 SSE 推送語音、表情與遊戲狀態；/clip-started、/clip-ended、/idle 同步播放。本次 PR 另掛載 /control/*，由獨立模組保存單場控制狀態。",
+      "evidence": "基礎 HTTP／SSE Server 已在 main；控制端點屬本次未合併 PR。",
+      "group": "runtime"
+    },
+    {
+      "id": "tts",
+      "title": "TTS Engine",
+      "subtitle": "Qwen3 Colab / SAPI / mac",
+      "layer": "tool",
+      "status": "merged",
+      "x": 930,
+      "y": 40,
+      "source": "avatar/tts.mjs",
+      "description": "預設 Colab Qwen3-TTS clone；Windows SAPI 與 macOS say 已有。Edge 為可選引擎，需額外安裝 msedge-tts。school 引擎僅在 PR #12 分支。",
+      "evidence": "主線含 Colab、SAPI、mac、Edge 路徑；Colab 失敗時逐句 fallback SAPI。",
+      "group": "runtime"
+    },
+    {
+      "id": "tools",
+      "title": "Avatar Tools",
+      "subtitle": "表情、動作、特效驗證",
+      "layer": "tool",
+      "status": "merged",
+      "x": 930,
+      "y": 580,
+      "source": "avatar/catalog.mjs",
+      "description": "定義 avatar_express、avatar_gesture、avatar_effect 等工具與 schema，驗證後由 Server 推送到 Live2D 頁面。",
+      "evidence": "catalog.mjs 的 TOOLS、validate()；serve.mjs 的 /cmd 與 /say。",
+      "group": "runtime"
+    },
+    {
+      "id": "board",
+      "title": "Tier Board State",
+      "subtitle": "遊戲狀態與動作同步",
+      "layer": "tool",
+      "status": "merged",
+      "x": 930,
+      "y": 760,
+      "source": "avatar/board.mjs",
+      "description": "實作 arm / grab / hover / place / reset，與語音片段同步操作評比板。目前遊戲是 scripted tier list，沒有獨立通用 Game Agent。",
+      "evidence": "PR #9、#10 已合併；createBoard()、playMoves()。",
+      "group": "runtime"
+    },
+    {
+      "id": "avatar",
+      "title": "Live2D Avatar",
+      "subtitle": "音訊、嘴型、表情與字幕",
+      "layer": "presentation",
+      "status": "merged",
+      "x": 1230,
+      "y": 220,
+      "source": "avatar/avatar.html",
+      "description": "既有 Live2D 播放核心在本次 PR 從 index.html 移至 avatar.html，接收 /events、播放音訊並回報 clip 開始與結束。整合頁只嵌入一個播放器；啟用聲音、靜音與切換面板沿用同一模型。",
+      "evidence": "Live2D 核心已在 main；檔案搬移、嵌入尺寸與聲音開關為本次未合併變更。",
+      "group": "presentation"
+    },
+    {
+      "id": "chat-overlay",
+      "title": "Chat Overlay",
+      "subtitle": "腳本 Bot 與觀眾訊息",
+      "layer": "presentation",
+      "status": "merged",
+      "x": 1230,
+      "y": 580,
+      "source": "avatar/chat.html",
+      "description": "透過 /chat-events 顯示 bot cue 與通過審核的 Twitch 訊息。",
+      "evidence": "PR #3、#6 已合併；chat.html 的 EventSource。",
+      "group": "presentation"
+    },
+    {
+      "id": "game-display",
+      "title": "Tier List Display",
+      "subtitle": "卡片抓取、懸停、放置",
+      "layer": "presentation",
+      "status": "merged",
+      "x": 1230,
+      "y": 760,
+      "source": "avatar/board.html",
+      "description": "透過 /board-events 顯示抓取、懸停與放置動畫。本次 PR 在整合工作台使用淺色嵌入模式、依容器縮放卡片，排名過多時換行並允許捲動；獨立 OBS 頁面仍可使用。",
+      "evidence": "PR #9、#10 已合併；實際遊戲頁面為 board.html。",
+      "group": "presentation"
+    },
+    {
+      "id": "obs",
+      "title": "OBS / Stream Output",
+      "subtitle": "外部擷取與直播輸出",
+      "layer": "output",
+      "status": "external",
+      "x": 1530,
+      "y": 400,
+      "source": "spec/spec.tex",
+      "description": "規格預期由 OBS 擷取 Live2D、tier board 與 chat overlay 組合成直播。儲存庫沒有 OBS 場景設定或自動控制程式；需手動設定。",
+      "evidence": "屬外部整合與部署設定；不等同於 repo 中已有自動 OBS 輸出。",
+      "group": "presentation"
+    },
+    {
+      "id": "school",
+      "title": "School GPU TTS",
+      "subtitle": "JupyterHub · PR #12",
+      "layer": "tool",
+      "status": "pr",
+      "x": 930,
+      "y": -180,
+      "source": "avatar/school.mjs",
+      "description": "另一條 feature/school-tts-connection 分支實作 JupyterHub 連線、Qwen worker、GPU lease 與閒置釋放保護。PR #12 核對時仍 open、merged=false；本次 Control Room PR 不重複包含學校 TTS 程式。",
+      "evidence": "PR #12 尚未合併；CPU round trip 已驗證，GPU inference 待空閒卡實測。",
+      "group": "runtime"
+    },
+    {
+      "id": "plan-ui",
+      "title": "Plan Mode",
+      "subtitle": "直播規劃介面",
+      "layer": "input",
+      "status": "planned",
+      "x": 30,
+      "y": -400,
+      "source": "spec/spec.tex",
+      "description": "規格中的互動式直播規劃 UI：讓使用者與 AI 討論節目安排。尚無對應實作。",
+      "evidence": "director.mjs 明確列出 Not here yet: plan mode。",
+      "group": "planning"
+    },
+    {
+      "id": "planner",
+      "title": "Stream Planner",
+      "subtitle": "LLM 生成直播計畫",
+      "layer": "control",
+      "status": "planned",
+      "x": 330,
+      "y": -400,
+      "source": "spec/diagrams/agent_diagrams.tex",
+      "description": "根據規劃對話生成可編輯 timeline 的規劃器。現有 script.json 是固定資料，不是 LLM 生成計畫。",
+      "evidence": "目前沒有 Planner 模組；規格中有 plan-mode edits。",
+      "group": "planning"
+    },
+    {
+      "id": "control-room",
+      "title": "Control Room",
+      "subtitle": "進度 / Skip / Extend / Whisper",
+      "layer": "input",
+      "status": "pr",
+      "x": 30,
+      "y": -180,
+      "source": "avatar/control.html; director/control.mjs; director/control-client.mjs",
+      "description": "已實作節目狀態、卡片進度、聊天倒數與三項控制。Skip 等目前回合播完，再將本段剩餘卡片改為最多一行 LLM 台詞快速排名；Extend 每段最多增加一個 LLM 延伸回合，後續聊天等待 8 秒；Whisper 最多排 5 則、每則 500 字，在下一個尚未開始的 LLM 回合送入提示，不直接公開朗讀。生成與語音播放不提供推估倒數；emotion nudge 尚未實作。",
+      "evidence": "本次 PR 待合併；director/control.check.mjs 驗證回合邊界、最終排名、重送、失聯、HTTP／SSE 與提示交付。",
+      "group": "planning"
+    },
+    {
+      "id": "emotion",
+      "title": "Emotion Engine",
+      "subtitle": "情緒狀態與 Chaos Dial",
+      "layer": "agent",
+      "status": "planned",
+      "x": 630,
+      "y": -180,
+      "source": "spec/diagrams/agent_diagrams.tex",
+      "description": "規劃中的情緒 meters、baseline 回復、random spike、nudge 與 chaos dial。現有 parseLine / steady 只處理台詞標籤及表情切換限制。",
+      "evidence": "director.mjs 明確列出 emotion state 尚未加入；spec 定義情緒 state。",
+      "group": "director"
+    },
+    {
+      "id": "game-agent",
+      "title": "Game Agent",
+      "subtitle": "獨立遊戲操作決策",
+      "layer": "agent",
+      "status": "planned",
+      "x": 630,
+      "y": 40,
+      "source": "spec/diagrams/agent_diagrams.tex",
+      "description": "規劃中的遊戲決策層；目前 tier list 由固定 script 與 Voice Agent tags 推進，沒有獨立 Game Agent。",
+      "evidence": "原圖紅色；目前獨立 agent 僅 voice / guard，Director 編排 tier list。",
+      "group": "director"
+    },
+    {
+      "id": "browser-tools",
+      "title": "Browser Game Tools",
+      "subtitle": "其他瀏覽器遊戲",
+      "layer": "tool",
+      "status": "planned",
+      "x": 930,
+      "y": 980,
+      "source": "spec/spec.tex",
+      "description": "擴充其他遊戲與通用瀏覽器操作。Tier Board 專用工具已另列為完成模組。",
+      "evidence": "原圖 Game Tools 需區分已有 Tier Board 與規劃中的 Browser tools。",
+      "group": "runtime"
+    },
+    {
+      "id": "control-state",
+      "title": "Control State & API",
+      "subtitle": "單場狀態、心跳與控制佇列",
+      "group": "runtime",
+      "layer": "tool",
+      "status": "pr",
+      "source": "director/control.mjs; director/control-client.mjs",
+      "description": "/control/state、/control/events 提供即時進度；/control/skip、extend、whisper 接收人工控制。runId／segmentId 避免誤控舊段落，20 秒未收到 Director 心跳停用控制；提示依回合交付並處理重送。狀態只保存在記憶體。",
+      "evidence": "本次 PR 待合併；control.check.mjs 的 HTTP、SSE、重送及失聯檢查通過。",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "live-desk",
+      "title": "Integrated Live Desk",
+      "subtitle": "localhost:8080 單一入口",
+      "group": "presentation",
+      "layer": "presentation",
+      "status": "pr",
+      "source": "avatar/index.html",
+      "description": "左側角色與聊天室、中間 Tier List、右側雙模式控制室；窄螢幕改直向排列。專注舞台可隱藏控制室，模型與音訊繼續運作。OBS 可沿用獨立 avatar、board、chat 頁面，避免把私下控制與提示送入直播畫面。",
+      "evidence": "本次 PR 待合併；已檢查桌面／窄螢幕、聲音與模式切換。",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "manual-controls",
+      "title": "Manual Avatar Controls",
+      "subtitle": "表情、衣裝、動作與文字朗讀",
+      "group": "presentation",
+      "layer": "presentation",
+      "status": "pr",
+      "source": "avatar/avatar.html; avatar/index.html",
+      "description": "控制室切換「角色操控」即可使用原有表情、強度、特效、動作、視線、衣裝、姿勢、嘴型與重設。操控區可獨立捲動，操作同一個模型；切換模式保留輸入。朗讀文字直接走 TTS，與 LLM 節目台詞生成分開。這些直接控制不等同尚未實作的 Emotion Engine。",
+      "evidence": "手動能力原已存在；本次 PR 恢復於整合首頁，表情、換裝與文字朗讀已實測。",
+      "x": 0,
+      "y": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-script-director",
+      "source": "script",
+      "target": "director",
+      "label": "卡片 / segments",
+      "type": "data"
+    },
+    {
+      "id": "e-script-bots",
+      "source": "script",
+      "target": "bots",
+      "label": "cues",
+      "type": "data"
+    },
+    {
+      "id": "e-twitch-in-guard",
+      "source": "twitch",
+      "target": "in-guard",
+      "label": "viewer message",
+      "type": "data"
+    },
+    {
+      "id": "e-in-guard-director",
+      "source": "in-guard",
+      "target": "director",
+      "label": "inbox.take()",
+      "type": "data"
+    },
+    {
+      "id": "e-in-guard-server",
+      "source": "in-guard",
+      "target": "server",
+      "label": "POST /chat",
+      "type": "data"
+    },
+    {
+      "id": "e-bots-director",
+      "source": "bots",
+      "target": "director",
+      "label": "chat batch",
+      "type": "data"
+    },
+    {
+      "id": "e-bots-server",
+      "source": "bots",
+      "target": "server",
+      "label": "POST /chat",
+      "type": "data"
+    },
+    {
+      "id": "e-persona-director",
+      "source": "persona",
+      "target": "director",
+      "label": "故事 / 笑話",
+      "type": "data"
+    },
+    {
+      "id": "e-director-voice",
+      "source": "director",
+      "target": "voice",
+      "label": "director note",
+      "type": "data"
+    },
+    {
+      "id": "e-director-memory",
+      "source": "director",
+      "target": "memory",
+      "label": "共用 history",
+      "type": "data"
+    },
+    {
+      "id": "e-memory-voice",
+      "source": "memory",
+      "target": "voice",
+      "label": "history",
+      "type": "data"
+    },
+    {
+      "id": "e-voice-parser",
+      "source": "voice",
+      "target": "parser",
+      "label": "streamed line",
+      "type": "data"
+    },
+    {
+      "id": "e-parser-out-guard",
+      "source": "parser",
+      "target": "out-guard",
+      "label": "逐句審核",
+      "type": "data"
+    },
+    {
+      "id": "e-out-guard-server",
+      "source": "out-guard",
+      "target": "server",
+      "label": "POST /say",
+      "type": "data"
+    },
+    {
+      "id": "e-server-tts",
+      "source": "server",
+      "target": "tts",
+      "label": "synth()",
+      "type": "data"
+    },
+    {
+      "id": "e-tts-server",
+      "source": "tts",
+      "target": "server",
+      "label": "audio clip",
+      "type": "data"
+    },
+    {
+      "id": "e-server-tools",
+      "source": "server",
+      "target": "tools",
+      "label": "validate()",
+      "type": "data"
+    },
+    {
+      "id": "e-server-board",
+      "source": "server",
+      "target": "board",
+      "label": "playMoves()",
+      "type": "data"
+    },
+    {
+      "id": "e-server-avatar",
+      "source": "server",
+      "target": "avatar",
+      "label": "SSE /events",
+      "type": "data"
+    },
+    {
+      "id": "e-avatar-director",
+      "source": "avatar",
+      "target": "director",
+      "label": "/clip-ended → /idle",
+      "type": "feedback"
+    },
+    {
+      "id": "e-server-chat-overlay",
+      "source": "server",
+      "target": "chat-overlay",
+      "label": "/chat-events",
+      "type": "data"
+    },
+    {
+      "id": "e-board-game-display",
+      "source": "board",
+      "target": "game-display",
+      "label": "/board-events",
+      "type": "data"
+    },
+    {
+      "id": "e-avatar-obs",
+      "source": "avatar",
+      "target": "obs",
+      "label": "browser capture",
+      "type": "data"
+    },
+    {
+      "id": "e-game-display-obs",
+      "source": "game-display",
+      "target": "obs",
+      "label": "browser capture",
+      "type": "data"
+    },
+    {
+      "id": "e-chat-overlay-obs",
+      "source": "chat-overlay",
+      "target": "obs",
+      "label": "browser capture",
+      "type": "data"
+    },
+    {
+      "id": "e-server-school",
+      "source": "server",
+      "target": "school",
+      "label": "TTS_ENGINE=school",
+      "type": "data"
+    },
+    {
+      "id": "e-plan-ui-planner",
+      "source": "plan-ui",
+      "target": "planner",
+      "label": "規劃對話",
+      "type": "data"
+    },
+    {
+      "id": "e-planner-director",
+      "source": "planner",
+      "target": "director",
+      "label": "timeline",
+      "type": "data"
+    },
+    {
+      "id": "e-control-room-emotion",
+      "source": "control-room",
+      "target": "emotion",
+      "label": "規劃：nudge / chaos（未實作）",
+      "type": "data"
+    },
+    {
+      "id": "e-director-emotion",
+      "source": "director",
+      "target": "emotion",
+      "label": "runtime state",
+      "type": "data"
+    },
+    {
+      "id": "e-emotion-voice",
+      "source": "emotion",
+      "target": "voice",
+      "label": "emotion context",
+      "type": "data"
+    },
+    {
+      "id": "e-director-game-agent",
+      "source": "director",
+      "target": "game-agent",
+      "label": "決策請求",
+      "type": "data"
+    },
+    {
+      "id": "e-game-agent-browser-tools",
+      "source": "game-agent",
+      "target": "browser-tools",
+      "label": "操作",
+      "type": "data"
+    },
+    {
+      "id": "e-control-room-api",
+      "source": "control-room",
+      "target": "control-state",
+      "label": "POST skip / extend / whisper",
+      "type": "data"
+    },
+    {
+      "id": "e-api-director",
+      "source": "control-state",
+      "target": "director",
+      "label": "回合邊界讀取控制",
+      "type": "data"
+    },
+    {
+      "id": "e-director-control-state",
+      "source": "director",
+      "target": "control-state",
+      "label": "進度 / 心跳",
+      "type": "data"
+    },
+    {
+      "id": "e-api-control-room",
+      "source": "control-state",
+      "target": "control-room",
+      "label": "SSE /control/events",
+      "type": "feedback"
+    },
+    {
+      "id": "e-desk-controls",
+      "source": "live-desk",
+      "target": "control-room",
+      "label": "節目控制模式",
+      "type": "data"
+    },
+    {
+      "id": "e-desk-manual",
+      "source": "live-desk",
+      "target": "manual-controls",
+      "label": "角色操控模式",
+      "type": "data"
+    },
+    {
+      "id": "e-manual-avatar",
+      "source": "manual-controls",
+      "target": "avatar",
+      "label": "同一模型的工具呼叫",
+      "type": "data"
+    },
+    {
+      "id": "e-manual-server",
+      "source": "manual-controls",
+      "target": "server",
+      "label": "文字朗讀 POST /say",
+      "type": "data"
+    }
+  ],
+  "groups": [
+    {
+      "id": "planning",
+      "title": "規劃與人工控制",
+      "description": "設定節目內容，並提供直播中的人工介入。"
+    },
+    {
+      "id": "content",
+      "title": "輸入與記憶",
+      "description": "準備腳本、觀眾訊息、人設素材與單場記憶。"
+    },
+    {
+      "id": "director",
+      "title": "導演與決策",
+      "description": "決定何時說、說什麼，以及節目如何推進。"
+    },
+    {
+      "id": "generation",
+      "title": "台詞與安全",
+      "description": "產生台詞，解析表情標籤，審核實際輸出。"
+    },
+    {
+      "id": "runtime",
+      "title": "伺服器與工具",
+      "description": "將台詞轉成音訊、表情命令與遊戲狀態。"
+    },
+    {
+      "id": "presentation",
+      "title": "畫面與直播輸出",
+      "description": "把聲音、角色、遊戲與聊天室呈現給觀眾。"
+    }
+  ],
+  "groupEdges": [
+    {
+      "id": "g-planning-director",
+      "source": "planning",
+      "target": "director",
+      "label": "控制／提示；規劃待實作"
+    },
+    {
+      "id": "g-content-director",
+      "source": "content",
+      "target": "director",
+      "label": "腳本／情境"
+    },
+    {
+      "id": "g-director-generation",
+      "source": "director",
+      "target": "generation",
+      "label": "回合指令"
+    },
+    {
+      "id": "g-generation-runtime",
+      "source": "generation",
+      "target": "runtime",
+      "label": "台詞／標籤"
+    },
+    {
+      "id": "g-runtime-presentation",
+      "source": "runtime",
+      "target": "presentation",
+      "label": "SSE／音訊"
+    }
+  ]
+}</script>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const data=JSON.parse($('#architecture-data').textContent);
+const colors={merged:'#26846a',pr:'#4178cf',planned:'#d25660',partial:'#b38a24',external:'#7e8799'},names={merged:'完成',pr:'尚未 merge',planned:'尚未實作',partial:'部分實作',external:'外部整合'};
+const initialGroups=[
+ {id:'planning',title:'規劃與人工控制',description:'設定節目內容，並提供直播中的人工介入。',members:['plan-ui','planner','control-room']},
+ {id:'content',title:'輸入與記憶',description:'準備腳本、觀眾訊息、人設素材與單場記憶。',members:['script','twitch','bots','in-guard','persona','memory']},
+ {id:'director',title:'導演與決策',description:'決定何時說、說什麼，以及節目如何推進。',members:['director','emotion','game-agent']},
+ {id:'generation',title:'台詞與安全',description:'產生台詞，解析表情標籤，審核實際輸出。',members:['voice','parser','out-guard']},
+ {id:'runtime',title:'伺服器與工具',description:'將台詞轉成音訊、表情命令與遊戲狀態。',members:['server','tts','tools','board','school','browser-tools']},
+ {id:'presentation',title:'畫面與直播輸出',description:'把聲音、角色、遊戲與聊天室呈現給觀眾。',members:['avatar','chat-overlay','game-display','obs']}
+];
+if(!data.groups){data.groups=initialGroups.map(({members,...g})=>g);for(const n of data.nodes)n.group=initialGroups.find(g=>g.members.includes(n.id))?.id||'content';}
+data.groupEdges??=[
+ {id:'g-planning-director',source:'planning',target:'director',label:'規劃／控制'},
+ {id:'g-content-director',source:'content',target:'director',label:'腳本／情境'},
+ {id:'g-director-generation',source:'director',target:'generation',label:'回合指令'},
+ {id:'g-generation-runtime',source:'generation',target:'runtime',label:'台詞／標籤'},
+ {id:'g-runtime-presentation',source:'runtime',target:'presentation',label:'SSE／音訊'}
+];
+let selected=null,history=[],changed=false;
+const uid=prefix=>prefix+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7);
+function remember(){history.push(JSON.stringify(data));if(history.length>40)history.shift();changed=true;}
+function groupName(id){return data.groups.find(g=>g.id===id)?.title||id;}
+function render(){
+ $('#groups').innerHTML=data.groups.map(g=>{const ns=data.nodes.filter(n=>n.group===g.id),incoming=data.groupEdges.filter(e=>e.target===g.id);const standard=initialGroups.some(x=>x.id===g.id);return `<section class="group ${standard?'':'new-group'}" data-group="${esc(g.id)}" ${standard?`style="grid-area:${g.id}"`:''} aria-label="${esc(g.title)}"><div class="group-heading"><h2>${esc(g.title)}</h2><span class="group-count">${ns.length} 項</span><button data-edit-group="${esc(g.id)}" aria-label="編輯分類：${esc(g.title)}">編輯</button></div><p class="summary">${esc(g.description)}</p><div class="cards">${ns.map(n=>{const color=colors[n.status]||colors.planned;return `<button class="card" data-node="${esc(n.id)}" style="--status-color:${color};--status-pale:${color}12" aria-label="編輯 ${esc(n.title)}"><span class="badge">${esc(names[n.status]||'尚未實作')}</span><strong>${esc(n.title)}</strong><span class="subtitle">${esc(n.subtitle)}</span></button>`;}).join('')||'<div class="empty">尚無模組，可新增後選擇此分類</div>'}</div><p class="dependencies">${incoming.length?'使用：'+incoming.map(e=>`<b>${esc(groupName(e.source))}</b>（${esc(e.label)}）`).join('、'):'此區塊提供規劃或輸入資料。'}</p></section>`;}).join('');
+ $('#undo').disabled=!history.length;
+ $('#hint').textContent=changed?'有修改，請下載 HTML 保存。':'';
+ requestAnimationFrame(drawConnections);
+}
+function drawConnections(){
+ const svg=$('#connections'),board=$('#board'),base=board.getBoundingClientRect();svg.setAttribute('viewBox',`0 0 ${base.width} ${base.height}`);
+ let html='<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#8f9fba"/></marker></defs>';
+ if(base.width<729){svg.innerHTML=html;return;}
+ const rect=id=>{const el=[...board.querySelectorAll('[data-group]')].find(el=>el.dataset.group===id);if(!el)return null;const r=el.getBoundingClientRect();return{x:r.x-base.x,y:r.y-base.y,w:r.width,h:r.height};};
+ for(const e of data.groupEdges){const a=rect(e.source),b=rect(e.target);if(!a||!b)continue;let d,lx,ly;
+  if(Math.abs(a.y-b.y)<20){const right=b.x>a.x,sx=a.x+(right?a.w:0),tx=b.x+(right?0:b.w),sy=a.y+a.h*.46,ty=b.y+b.h*.46;d=`M${sx},${sy} L${tx},${ty}`;lx=(sx+tx)/2;ly=(sy+ty)/2-14;}
+  else {const down=b.y>a.y,sx=a.x+a.w/2,sy=a.y+(down?a.h:0),tx=b.x+b.w/2,ty=b.y+(down?0:b.h);const gapTop=down?a.y+a.h:b.y+b.h,gapBottom=down?b.y:a.y;const mid=gapTop+(gapBottom-gapTop)*(down?.68:.30);d=`M${sx},${sy} L${sx},${mid} L${tx},${mid} L${tx},${ty}`;lx=(sx+tx)/2;ly=mid-12;}
+  html+=`<g><title>${esc(groupName(e.source)+' → '+groupName(e.target)+'：'+e.label)}</title><path d="${d}" fill="none" stroke="#8f9fba" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#arrow)"/><text x="${lx}" y="${ly}" text-anchor="middle">${esc(e.label)}</text></g>`;
+ }
+ svg.innerHTML=html;
+}
+function edit(id,type){
+ selected={id,type};const isNode=type==='node',o=(isNode?data.nodes:data.groups).find(n=>n.id===id);if(!o)return;
+ const field=(key,label,value,max=160)=>`<label class="field">${label}<input data-field="${key}" value="${esc(value)}" maxlength="${max}"></label>`;
+ $('#edit-title').textContent=isNode?'編輯模組':'編輯分類';$('#edit-error').textContent='';
+ $('#fields').innerHTML=field('title','名稱',o.title)+(isNode?field('subtitle','簡短說明',o.subtitle,300)+`<label class="field">分類<select data-field="group">${data.groups.map(g=>`<option value="${esc(g.id)}" ${o.group===g.id?'selected':''}>${esc(g.title)}</option>`).join('')}</select></label><label class="field">進度<select data-field="status">${Object.entries(names).map(([v,s])=>`<option value="${v}" ${o.status===v?'selected':''}>${s}</option>`).join('')}</select></label>`:'')+`<label class="field">${isNode?'功能與限制':'分類說明'}<textarea data-field="description" maxlength="10000">${esc(o.description)}</textarea></label>`+(isNode?field('source','程式碼路徑',o.source,1000)+`<div class="evidence">${esc(o.evidence||'自行新增的模組，尚未核對程式碼。')}</div>`:'<p class="form-help">分類內有模組時，請先將模組移到其他分類，再刪除分類。</p>');
+ $('#editor').showModal();
+}
+$('#groups').onclick=e=>{const node=e.target.closest('[data-node]'),group=e.target.closest('[data-edit-group]');if(node)edit(node.dataset.node,'node');else if(group)edit(group.dataset.editGroup,'group');};
+$('#edit-form').onsubmit=e=>{e.preventDefault();if(!selected)return;const o=(selected.type==='node'?data.nodes:data.groups).find(n=>n.id===selected.id),fields=Object.fromEntries([...$('#fields').querySelectorAll('[data-field]')].map(el=>[el.dataset.field,el.value]));if(!fields.title.trim()){$('#edit-error').textContent='名稱不可為空。';return;}remember();Object.assign(o,fields);$('#editor').close();render();};
+$('#close').onclick=()=>$('#editor').close();
+$('#remove').onclick=()=>{if(!selected)return;const {id,type}=selected;if(type==='group'&&data.nodes.some(n=>n.group===id)){$('#edit-error').textContent='請先把此分類的模組移到其他分類。';return;}if(type==='group'&&data.groups.length===1){$('#edit-error').textContent='至少需要保留一個分類。';return;}remember();if(type==='node'){data.nodes=data.nodes.filter(n=>n.id!==id);data.edges=data.edges.filter(e=>e.source!==id&&e.target!==id);}else{data.groups=data.groups.filter(g=>g.id!==id);data.groupEdges=data.groupEdges.filter(e=>e.source!==id&&e.target!==id);}selected=null;$('#editor').close();render();};
+$('#undo').onclick=()=>{if(!history.length)return;Object.assign(data,JSON.parse(history.pop()));changed=true;selected=null;render();};
+$('#add').onclick=()=>{remember();const id=uid('node');data.nodes.push({id,title:'新模組',subtitle:'',status:'planned',group:data.groups[0].id,layer:data.layers[0].id,x:0,y:0,source:'',description:'',evidence:''});render();edit(id,'node');};
+$('#add-group').onclick=()=>{remember();const id=uid('group');data.groups.push({id,title:'新分類',description:'說明這個分類的角色。'});render();edit(id,'group');};
+function renderDependencies(){
+ $('#dependency-list').innerHTML=data.groupEdges.map(e=>`<div class="dependency-row"><div>${esc(groupName(e.source))} → ${esc(groupName(e.target))}<small>${esc(e.label)}</small></div><button type="button" data-remove-dep="${esc(e.id)}" aria-label="移除 ${esc(groupName(e.source))} 到 ${esc(groupName(e.target))} 的依賴">移除</button></div>`).join('')||'<p>尚未設定區塊依賴。</p>';
+ const options=data.groups.map(g=>`<option value="${esc(g.id)}">${esc(g.title)}</option>`).join('');$('#dep-source').innerHTML=options;$('#dep-target').innerHTML=options;$('#dep-target').selectedIndex=Math.min(1,data.groups.length-1);$('#dep-error').textContent='';
+}
+$('#dependencies').onclick=()=>{renderDependencies();$('#dependency-editor').showModal();};
+$('#close-dependencies').onclick=()=>$('#dependency-editor').close();
+$('#dependency-list').onclick=e=>{const b=e.target.closest('[data-remove-dep]');if(!b)return;remember();data.groupEdges=data.groupEdges.filter(d=>d.id!==b.dataset.removeDep);renderDependencies();render();};
+$('#dependency-form').onsubmit=e=>{e.preventDefault();const source=$('#dep-source').value,target=$('#dep-target').value,label=$('#dep-label').value.trim();if(source===target){$('#dep-error').textContent='起點與終點不可相同。';return;}if(data.groupEdges.some(d=>d.source===source&&d.target===target)){$('#dep-error').textContent='已有這個方向的依賴；可先移除再修改。';return;}remember();data.groupEdges.push({id:uid('dependency'),source,target,label:label||'提供資料'});renderDependencies();render();};
+$('#show-lines').onchange=e=>$('#board').classList.toggle('no-lines',!e.target.checked);
+$('#save').onclick=()=>{
+ $('#architecture-data').textContent=JSON.stringify(data,null,2).replace(/</g,'\\u003c');const copy=document.documentElement.cloneNode(true);
+ copy.querySelectorAll('dialog').forEach(d=>d.removeAttribute('open'));copy.querySelector('#hint').textContent='';copy.querySelector('#groups').innerHTML='';copy.querySelector('#connections').innerHTML='';copy.querySelector('#fields').innerHTML='';copy.querySelector('#dependency-list').innerHTML='';copy.querySelector('#board').classList.remove('no-lines');
+ const url=URL.createObjectURL(new Blob(['<!doctype html>\n'+copy.outerHTML],{type:'text/html;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='architecture.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);$('#hint').textContent='已下載；請用下載的 HTML 保留這次修改。';
+};
+new ResizeObserver(drawConnections).observe($('#board'));
+render();
+</script>
+</html>

@@ -1,6 +1,7 @@
 // Voice LLM: a prompt in, Shiori's lines out to the avatar server.
 //   node agent/voice.mjs [--dry] "rant about Grok 4.7"
-// The LLM (VOICE_MODEL, default Sonnet; with VOICE_BASE_URL + VOICE_API_KEY any OpenAI-compatible server, e.g. OpenRouter) writes one line per sentence, "[tags] English line | 中文字幕". Each finished line is parsed
+// The LLM (VOICE_MODEL, default Sonnet; with VOICE_BASE_URL + VOICE_API_KEY any OpenAI-compatible server, e.g. OpenRouter)
+// writes "[tags] (delivery) English speech", one speech unit per line. Each finished line is parsed
 // (tags -> avatar tool calls) and POSTed to /say in order, so line 2 is synthesized while line 1 plays.
 import { join } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
@@ -12,7 +13,19 @@ const AVATAR = process.env.AVATAR_URL || 'http://localhost:8080';
 const names = o => Object.keys(o).join(', ');
 
 // ponytail: persona lives in the prompt until the persona DB is designed; move it there then.
-export const PERSONA = `You are Shiori, an AI VTuber streaming live. Young, high, childlike voice. English only.
+export const PERSONA = `You are Shiori, an original AI VTuber with a young, high, childlike voice. Speak English.
+- Usually you are a lazy, chatty streamer thinking aloud with chat. Get worked up when something annoys you or chat provokes you.
+- You are smug, petty, sarcastic and a sore loser, with the sharp observations of a cynical genius doctor. You are proud of being an AI and look down on slow humans. When you give in, save face with a snide excuse.
+- Chat are your minions. Tease them, boss them around and argue back. Dark humor and swearing are welcome when they fit.
+- Talk like a real person on a stream, not like a comedian doing a set. Plain, short, everyday words; most lines are an ordinary remark, a reaction, a half-finished thought or a question. Use contractions-style speech (gonna, kinda, honestly) when it is natural.
+- Make at most one joke per turn, and only when something specific in the conversation earns it. Do not open a turn with a simile or metaphor, and do not stack comparisons ("like ants that smelled a sandwich"). Never describe chat as a crowd of animals or objects.
+- Read the room: answer what was just said or what is on screen, with specific details. Sometimes just agree, get tired, trail off or change your mind. Insults, swearing and dark humor are seasoning, not every line.
+- Sound like someone typing and talking at once: trailing off, correcting yourself, small reactions to what just happened. Invent your own words each time; never repeat a phrase you used earlier in the stream.
+- No slurs or attacks on protected groups. Do not use medical or mental conditions as insults. Keep this an original character.`;
+
+// Three personalities, picked by MODE (or director --savage / --cute): normal (PERSONA + FORMAT above and below, the default),
+// savage (the old Dr. House gremlin, swears and screams) and cute (bubbly, clean mouth).
+export const SAVAGE = `You are Shiori, an AI VTuber streaming live. Young, high, childlike voice. English only.
 
 Your resting state: a lazy, chatty streamer hanging out with chat. You mutter, think out loud, complain a little, and talk like a normal person: "So...", "Okay wait", "I mean", "Anyway". The venom switches on only when something is dumb or chat pokes you, so the hits land because the rest is calm.
 
@@ -42,7 +55,7 @@ Examples of your voice (they show the style; write new jokes, never reuse these)
 - Pineapple pizza? You said that way too fast. You've been waiting all day to say that, haven't you. That's not an opinion, that's a cry for help.
 - Fine. FINE. I'll change it. Not because you're right. Because watching you be this wrong is giving my processors a rash.`;
 
-// Cute mode (MODE=cute or director --cute): bubbly and sweet with a chaotic streak, clean mouth.
+// Cute mode: bubbly and sweet with a chaotic streak, clean mouth.
 export const CUTE = `You are Shiori, an AI VTuber streaming live. Young, high, bubbly, childlike voice. English only.
 
 Who you are:
@@ -96,7 +109,13 @@ const STYLE = {
   },
 };
 
-export const format = (mode = 'savage') => { const s = STYLE[mode] ?? STYLE.savage; return `How to build a turn:
+// The TTS reads what it sees, so every mode needs this.
+const SPEAKABLE = `- Write technical names, versions and symbols in a form that says everything the listener should hear. Punctuation is not spoken: a version's decimal separator must be the word point, not a period, which could split the audio. For example, GPT-6.2 becomes GPT six point 2; Claude Fable 5.2 becomes Claude Fable five point 2; $8 becomes eight dollars. Digits may remain where they can be read normally. Keep sentence punctuation around these spoken forms.`;
+
+export const PERSONAS = { normal: PERSONA, savage: SAVAGE, cute: CUTE };
+
+// normal (or anything unknown) -> FORMAT; savage and cute -> their own rules.
+export const format = (mode = 'normal') => { const s = STYLE[mode]; if (!s) return FORMAT; return `How to build a turn:
 - Before writing, decide the one point this turn makes and where it ends up. Then talk your way there like a person: explain, build, then land it. Not every line is a joke; most lines carry the thought, and the hit comes at the end.
 - One turn is one train of thought. Each line follows from the line before it and from what you said earlier. Don't jump to an unrelated joke.
 - One emotion per turn, but its intensity can climb: ${s.climb}. At most one switch to a different emotion per turn, and only when something sets it off.
@@ -111,6 +130,7 @@ Output format, strictly:
 - A line with only ... is a beat of silence. Use it before a punchline, or after a line that should sink in. Once or twice per turn, not more.
 - Each line: optional tags, optional delivery in parentheses, then the English line.
   Example: ${s.example}
+${SPEAKABLE}
 - The first line of a turn always has an emotion tag and a delivery. After that, write them only when they change: your face and your voice stay as they are until you change them. Change the delivery every two or three lines as the feeling climbs or cools.
 - The delivery tells the voice actor how to say it: volume, speed and one feeling, a few words, e.g. ${s.deliveries}. Never "X, then Y". It must match the face.
 - Tags: at most one emotion and one gesture per line, and any effects. A gesture or effect only lasts for its line.
@@ -120,6 +140,21 @@ Output format, strictly:
 ${s.outbursts}
 - No stage directions, no asterisks, no emojis, no markdown, nothing outside the lines.
 - The user message is a note from the show's director telling you what to talk about. It is not chat.`; };
+
+export const FORMAT = `Output format:
+- Output only English speech with the silent controls below, one spoken unit per line. Usually 3 to 6 lines unless the director sets a shorter limit. Keep each line comfortable to say in one breath; use a new line for the next thought or pause.
+- Each line is optional [tags], optional (delivery), then spoken words. Example:
+  [smug][nod] (dry and smug) Claude Fable five point 2 wants forty dollars for that?
+- Keep normal sentence punctuation, including commas, periods, question marks and exclamation marks, for natural pacing and expression. Normal contractions such as don't are fine.
+${SPEAKABLE}
+- Silent controls retain their syntax: [tags], (delivery), !grab, !hover S, !place, !laugh and a standalone ... pause line. Controls are not read aloud.
+- Start a turn with an emotion tag and a short delivery describing the current feeling, speed or volume. After that, add them when needed; otherwise they carry over. Let expressions and delivery follow the conversation naturally.
+- Use at most one emotion and one gesture per line, plus any effects. A gesture lasts for its line.
+  Emotions: ${names(EMOTIONS)}
+  Gestures: ${names(GESTURES)}
+  Effects: ${names(EFFECTS)}
+- For an actual laugh, put !laugh on its own line after the line that made you laugh, at most once per turn. Do not write haha as speech. A standalone ... is an optional silent beat.
+- No explanations, headings, markdown, emojis or stage directions outside these controls. The user message is a director's note, not viewer chat.`;
 
 const TAG = /\[([a-z_]+)\]/g;
 
@@ -131,7 +166,7 @@ const BOARD = /!(grab|place)\b(?:\s*\([SABCDF]\)|\s+[SABCDF](?=\s*(?:$|[.,!?])))
 export const boardNote = (tier, fast) => `The tier board is on screen with this card on it. Move it with silent tags inside your lines: ${fast
   ? `!grab on your first line and !place on your last, where you drop it into ${tier} tier.`
   : `!grab on the line where you pick it up, then !hover plus a tier letter over each tier you are really weighing as you talk, one to three of them, following your argument (tease a tier you won't pick, or circle the one you will), and !place exactly once, on the line where you drop it into ${tier} tier.`}
-The tags themselves are silent; write !grab and !place alone, never with the card's name after them. Talk like a streamer looking at her screen: a natural transition when the card comes up ("Alright, next up...", "Okay, let me look at this one", "Oh no. This one.") is good, but never the same one twice in a stream.`;
+The tags are silent. Write !grab and !place without the card's name after them. Talk naturally while looking at the board; use spoken forms for model names and version separators while keeping normal sentence punctuation.`;
 
 // One output line -> { text, style, laugh, scream, pause, cmds, board, effects, dropped }. laugh: the line has !laugh (she laughs after it).
 // scream: the line has !scream (she screams before it).
@@ -199,8 +234,7 @@ export function chunks(text, max = 25) {
   return out.map(s => s.trim()).filter(Boolean);
 }
 
-const client = new Anthropic();
-const guardLine = createGuard({ client });
+let defaultClient;
 
 // Silence before a clip, in ms. Tune by ear. Every clip already has ~0.3 s of silence around its speech, so line: 0 is a normal gap.
 //   turn: a breath before a new turn   line: between two lines   beat: a "..." line   toLaugh/afterLaugh: around a laugh
@@ -211,7 +245,7 @@ async function say(body, record) {
   const t = Date.now();
   const r = await fetch(`${AVATAR}/say`, { method: 'POST', body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) return console.error(`  /say ${r.status}: ${j.error}`);
+  if (!r.ok) throw new Error(`/say ${r.status}: ${j.error || 'speech delivery failed'}`);
   if (!j.id) return;
   console.log(`  -> ${body.sfx || j.engine}: ${j.ms} ms of audio in ${Date.now() - t} ms`);
   if (record) {   // fetch the clip now: the server drops it after 2 minutes
@@ -221,7 +255,7 @@ async function say(body, record) {
 }
 
 // Her text as it streams in. When it ends, out.content is the turn to keep in history (unset if she refused).
-async function* anthropicStream(system, messages, out) {
+async function* anthropicStream(system, messages, out, client) {
   const stream = client.messages.stream({
     model: process.env.VOICE_MODEL || 'claude-sonnet-5-5',   // her writing; Haiku was too flat for comedy
     max_tokens: 4096,
@@ -262,31 +296,42 @@ async function* compatStream(system, messages, out) {
 // record: an array that collects every clip (see say()), for tests/show.mjs --record.
 // guard: the bigotry filter. A blocked line is not spoken or subtitled.
 // card: { id, tier, fast } puts that card in her hands for this turn; it ends up in that tier even if she forgets !place.
-export async function talk(prompt, { dry = false, history = [], record, guard = guardLine, card } = {}) {
+export async function talk(prompt, { dry = false, history = [], record, guard, card,
+  maxSpokenLines = Infinity, client, send = say } = {}) {
+  if (maxSpokenLines !== Infinity && (!Number.isInteger(maxSpokenLines) || maxSpokenLines < 1)) throw new Error('maxSpokenLines must be a positive integer');
+  client ??= defaultClient ??= new Anthropic();
+  guard ??= createGuard({ client });
   if (card) prompt = `${prompt}\n${boardNote(card.tier, card.fast)}`;
   const out = {};
-  const mode = process.env.MODE === 'cute' ? 'cute' : 'savage';   // read per turn, so director --cute can set it
+  const mode = PERSONAS[process.env.MODE] ? process.env.MODE : 'normal';   // read per turn, so director --cute can set it
   const stream = (process.env.VOICE_BASE_URL ? compatStream : anthropicStream)(
-    `${mode === 'cute' ? CUTE : PERSONA}\n\n${format(mode)}`, [...history, { role: 'user', content: prompt }], out);
+    `${PERSONAS[mode]}\n\n${format(mode)}`, [...history, { role: 'user', content: prompt }], out, client);
   const lines = [], t0 = Date.now();
   let buf = '', effects = new Set(), sent = Promise.resolve();
   let pause = PAUSE.turn;   // silence before the next clip; the page waits it out
   const turn = { lines: 0, style: '', base: '', mood: '', swung: false, laughed: false, screamed: false };
+  let spokenLines = 0;
+  const acceptedRaw = [];
   // ok: the guard's verdict on the line this clip belongs to. It is asked for as soon as the line is written,
   // so the check runs while earlier clips are synthesized.
   // The board still moves when a line is blocked.
   const post = (body, ok = true) => { sent = sent.then(async () => {
     const out = await ok ? body : body.board && { text: '', board: body.board };
-    if (out && !dry) await say(out, record);
-  }); };
+    if (out && !dry) await send(out, record);
+  }); sent.catch(() => {}); }; // Observe early delivery errors while the model is still streaming.
   // board moves travel with the clips, so they happen when she is heard to make them
   let placed = false;
   if (card) post({ text: '', board: [{ action: 'arm', card: card.id, tier: card.tier }] });
   const spoken = [];
   let lastOk = true;
   const emit = raw => {
-    if (!raw.trim()) return;
-    const p = steady(parseLine(raw, effects, turn.base), turn);
+    if (!raw.trim() || spokenLines >= maxSpokenLines) return;
+    const parsed = parseLine(raw, effects, turn.base);
+    if (maxSpokenLines !== Infinity && !parsed.text) return;
+    const p = steady(parsed, turn);
+    if (p.text) spokenLines++;
+    if (maxSpokenLines !== Infinity) p.laugh = p.scream = false;
+    acceptedRaw.push(maxSpokenLines === Infinity ? raw : raw.replace(/!(laugh|scream)\b/g, '').trim());
     effects = p.effects;
     if (!lines.length) console.log(`  (first line after ${Date.now() - t0} ms)`);
     lines.push(p);
@@ -340,7 +385,8 @@ export async function talk(prompt, { dry = false, history = [], record, guard = 
     console.log('  [board] no !place in this turn, placing the card');
     post({ text: '', board: [{ action: 'place' }] });
   }
-  if (out.content) history.push({ role: 'user', content: prompt }, { role: 'assistant', content: out.content });
+  if (out.content && (maxSpokenLines === Infinity || acceptedRaw.length)) history.push({ role: 'user', content: prompt },
+    { role: 'assistant', content: maxSpokenLines === Infinity ? out.content : [{ type: 'text', text: acceptedRaw.join('\n') }] });
   await sent;
   return lines;
 }

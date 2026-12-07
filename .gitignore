@@ -5,3 +5,7 @@ node_modules/
 !tests/*.log
 *.out
 *.synctex.gz
+htmls/
+avatar/school/runtime-cache/
+game/runs/
+.playwright-mcp/
