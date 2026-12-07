@@ -1,6 +1,11 @@
 // node agent/voice.check.mjs — line parser for the Voice LLM output (no network).
 import assert from 'node:assert/strict';
-import { parseLine, steady, chunks } from './voice.mjs';
+import { parseLine, steady, chunks, format } from './voice.mjs';
+
+// two personalities: cute keeps the clean examples and has no rage scream; the default is savage, as before
+assert.match(format(), /!scream/); assert.match(format(), /shit-eating/);
+assert.doesNotMatch(format('cute'), /!scream|shit|screaming furiously/); assert.match(format('cute'), /\(bubbly, chatty\)/);
+assert.equal(format('nonsense'), format());
 
 const a = parseLine('[smug][nod][blush] (slow, smug) Diagnosis: terminal, dumbass.');
 assert.equal(a.text, 'Diagnosis, terminal, dumbass.');
@@ -45,6 +50,14 @@ assert.equal(parseLine('Hannah is here.').laugh, false);
 assert.equal(parseLine('Hello there.').laugh, false);
 assert.equal(parseLine('He said it would fly.').laugh, false);
 assert.equal(parseLine('Ha. Funny.').laugh, false);
+// !scream before a line, or one written out, which the TTS can't say; "AAA batteries" is not a scream
+const s1 = parseLine('[angry] (screaming furiously) !scream WHO told you that?');
+assert.ok(s1.scream); assert.equal(s1.text, 'WHO told you that?'); assert.equal(s1.style, 'screaming furiously');
+const s2 = parseLine('(furious) AAAAAH! No. NO.');
+assert.ok(s2.scream); assert.equal(s2.text, 'No. NO.');
+assert.ok(parseLine('GAAAH!').scream);
+assert.equal(parseLine('AAA batteries, really?').scream, false);
+assert.equal(parseLine('Aah, okay.').scream, false);
 
 // tier board tags are moves, never speech
 const bt = parseLine('[smug] Look at this thing. !grab !hover S Not a chance. !hover(F)');

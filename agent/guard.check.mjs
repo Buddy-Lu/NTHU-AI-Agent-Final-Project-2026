@@ -1,6 +1,10 @@
 // node agent/guard.check.mjs — the filter's handling of verdicts and failures, with a fake model (no network).
 import assert from 'node:assert/strict';
 import { createGuard, createGate } from './guard.mjs';
+// GUARD=off allows everything without calling the model; the rest of the checks need it on
+process.env.GUARD = 'off';
+assert.equal(await createGuard({ client: {} })('x'), true);
+delete process.env.GUARD;
 
 let request;
 const fake = reply => ({ beta: { messages: { create: async body => { request = body; return reply(); } } } });

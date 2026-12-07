@@ -22,7 +22,9 @@ The line may be in any language. "earlier" holds the lines just before it, only 
 const SCHEMA = { type: 'object', properties: { allowed: { type: 'boolean' } }, required: ['allowed'], additionalProperties: false };
 
 // -> check(line, earlier = []) -> Promise<boolean>. Anything that goes wrong blocks the line.
+// GUARD=off (e.g. in .env): everything is allowed, no model is called. For rehearsals only.
 export function createGuard({ client, model = process.env.GUARD_MODEL || 'claude-haiku-5-5', log = console.error } = {}) {
+  if (process.env.GUARD === 'off') return async () => true;
   return async function check(line, earlier = []) {
     try {
       client ??= new Anthropic();

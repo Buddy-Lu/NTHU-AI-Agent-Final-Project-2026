@@ -1,8 +1,9 @@
 // Director: runs the tier list stream from the script (spec/diagrams, "Director State Machine").
 //   opening -> each card: turn 1 (rant, place) -> pause (chat) -> turn 2 (reaction or story) [-> tangent] -> board -> ending
 // A speaking step starts only after her last clip ended.
-//   node director/director.mjs [--dry] [--twitch <channel>] [card id ...]
+//   node director/director.mjs [--dry] [--cute] [--twitch <channel>] [card id ...]
 //     --dry: no avatar server, no waiting (still calls the LLM)     card ids: only these cards, in show order
+//     --cute: the cute personality instead of the savage one (or MODE=cute in .env)
 // Needs the avatar server, with http://localhost:8080 open (click it once for sound) and board.html next to it.
 // Not here yet: plan mode, skip / extend / whisper, emotion state.
 import { pathToFileURL } from 'node:url';
@@ -40,7 +41,7 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
     'Do not rank anything yet.', limit('opening')));
 
   let segment, tangent;
-  for (const card of cards) {
+  for (const [n, card] of cards.entries()) {
     const seg = script.segments.find(s => s.id === card.segment);
     const entering = seg !== segment && lines(`New part of the show: ${seg.name}. Your mood going in: ${seg.vibe}.`,
       seg.bits.length && `Bits to try to land during this part: ${seg.bits.join('; ')}.`);
@@ -65,6 +66,8 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
       `Next card: ${card.name}. Rant about it (your angle: ${card.angle}) and put it in ${card.first_tier} tier.`,
       `Facts about it (react to one, do not recite them; never read out a date, and say a number only when it is the joke): ${card.facts.join('; ')}.`,
       jokeNote(pickJokes(persona, card.tags)),
+      // left to herself she almost never laughs (one laugh in four rehearsals), so every other rant asks for one
+      n % 2 === 0 && 'This part needs a laugh: right after your best line, write !laugh on its own line.',
       limit('rant'));
     log(`\n--- ${card.name}: rant`);
     const [, during] = await Promise.all([
@@ -86,8 +89,10 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
     if (story) log(`  [story] ${story.title}`);
     await turn(`${card.name}: ${story ? 'story' : 'reaction'}`, lines(
       story ? storyNote(story) : chatNote(chat),
-      flips ? `Give in angrily and move ${card.name} to ${card.final_tier} tier, inventing an insulting reason.`
-        : `${card.name} stays in ${card.first_tier} tier.`,
+      flips ? (process.env.MODE === 'cute'
+        ? `Give in with a dramatic pout and move ${card.name} to ${card.final_tier} tier, inventing a silly, petty reason.`
+        : `Give in angrily and move ${card.name} to ${card.final_tier} tier, inventing an insulting reason.`)
+        : !story && `${card.name} stays in ${card.first_tier} tier.`,   // after a story it would sound like an essay's forced ending
       limit(story ? 'story' : 'reaction')),
       flips ? { id: card.id, tier: card.final_tier } : undefined);
 
@@ -102,7 +107,7 @@ export async function runShow(script, persona, { only = [], talk, gate, inbox, c
     tangent && 'You just wandered off topic. Drag yourself back to the tier list first.',
     'Every card is placed. Read out the final board from the top tier down, with a short jab where you feel like it. Name only these cards, in these tiers. Tiers not listed here are empty: never mention them or that they are empty.',
     ...board, limit('board')));
-  await turn('ending', lines('The tier list is done. Wrap up the stream: talk your way out and say goodbye to your minions your way.', limit('ending')));
+  await turn('ending', lines('The tier list is done. Wrap up the stream: talk your way out and say goodbye to chat your way.', limit('ending')));
   await gate();
 }
 
@@ -129,7 +134,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const channel = flag < 0 ? null : channelName(args.splice(flag, 2)[1]);
   if (flag >= 0 && !channel) fail('--twitch needs a channel name');
   const dry = args.includes('--dry');
-  const only = args.filter(a => a !== '--dry');
+  if (args.includes('--cute')) process.env.MODE = 'cute';   // the cute personality (agent/voice.mjs CUTE)
+  const only = args.filter(a => a !== '--dry' && a !== '--cute');
   const script = loadScript(), persona = loadPersona();
   const problems = [...checkScript(script), ...checkPersona(persona),
     ...only.filter(id => !script.cards.some(c => c.id === id)).map(id => `unknown card ${id}`)];

@@ -175,7 +175,7 @@ createServer(async (req, res) => {
       cues.set(cue, { moves, ms });
       setTimeout(() => cues.delete(cue), 600_000);
     }
-    push({ say: { id, text, cmds, ms, flush, pause_ms, cue, n: ++sent } });
+    push({ say: { id, text, style, cmds, ms, flush, pause_ms, cue, n: ++sent } });   // style: the page sets the volume from it
     return json(res, 200, { ok: true, id, ms, engine: engineName(), pages: pages.size });
   }
   if (url.pathname.startsWith('/audio/')) {

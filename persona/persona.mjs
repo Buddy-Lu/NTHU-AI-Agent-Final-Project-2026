@@ -47,8 +47,10 @@ export function pickJokes({ jokes }, tags = [], max = 2) {
 
 // Director's notes for talk() in agent/voice.mjs.
 export const storyNote = story => [
-  `Chat has gone silent. Fill the quiet by telling your story "${story.title}" in your own words, as something that happened to you. Hit these beats in order:`,
+  // a real streamer never announces "story time": she drifts into it off her last thought, then shrugs it off
+  `Something you just said reminds you of a memory of yours: "${story.title}". Segue into it off your last thought, like a person who just remembered it ("Wait, speaking of...", "Oh god, that actually reminds me..."), and tell it in your own words as something that happened to you. Never say "story time" and never mention that chat is quiet. Hit these beats in order:`,
   ...story.beats.map(b => `- ${b}`),
+  'When it is over, shrug it off in one short line and move on. Do not tie it back to the tier list or the card\'s tier.',
 ].join('\n');
 
 export const jokeNote = jokes => jokes.length

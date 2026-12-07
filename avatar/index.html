@@ -25,7 +25,7 @@
 <div id="stage"><div id="sub"></div><div id="credit">Live2D model: Alexia by Kyoki Studio (@IamKyoki)</div></div>
 <div id="panel"></div>
 <script type="module">
-import { EMOTIONS, EMOTION_GROUPS, EFFECTS, EFFECT_ON, GESTURES, OUTFITS, POSES, LOOK, validate } from './catalog.mjs';
+import { EMOTIONS, EMOTION_GROUPS, EFFECTS, EFFECT_ON, GESTURES, OUTFITS, POSES, LOOK, validate, loudness } from './catalog.mjs';
 
 const MODEL = 'models/Alexia/Alexia/Alexia.model3.json';
 const SIZE = 720, BODY_HEIGHT = 1500;          // half-body framing: legs fall below the stage
@@ -137,7 +137,19 @@ const sub = document.getElementById('sub');
 let chain = Promise.resolve(), gen = 0, playing = null, subTimer = 0;
 addEventListener('pointerdown', () => ctx.resume());   // normal browsers need a click once; OBS does not
 
-function say({ id, text, cmds = [], flush, pause_ms = 0, cue, n }) {
+// Volume by delivery (catalog loudness): below 0 dB a plain gain; above it tanh(g·x), so the quiet parts get g louder
+// and the peaks squash and crunch instead of clipping hard. The mouth follows, since the analyser comes after it.
+const shapers = {};
+function volume(db) {
+  if (shapers[db]) return shapers[db];
+  const g = 10 ** (db / 20), curve = new Float32Array(2048);
+  for (let i = 0; i < curve.length; i++) { const x = i / (curve.length - 1) * 2 - 1; curve[i] = db > 0 ? Math.tanh(g * x) : g * x; }
+  const s = shapers[db] = Object.assign(ctx.createWaveShaper(), { curve, oversample: '4x' });
+  s.connect(analyser);
+  return s;
+}
+
+function say({ id, text, style = '', cmds = [], flush, pause_ms = 0, cue, n }) {
   if (flush) { gen++; playing?.stop(); chain = Promise.resolve(); }
   const g = gen;
   const audio = id ? fetch(`/audio/${id}`).then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)) : null;   // fetch now, play in turn
@@ -151,7 +163,9 @@ function say({ id, text, cmds = [], flush, pause_ms = 0, cue, n }) {
     if (text) { clearTimeout(subTimer); sub.textContent = text; }
     if (buf) await new Promise(done => {
       playing = Object.assign(ctx.createBufferSource(), { buffer: buf, onended: done });
-      playing.connect(analyser); playing.start();
+      const db = loudness(style, text);
+      playing.connect(db ? volume(db) : analyser);
+      playing.start();
     });
     playing = null;
     subTimer = setTimeout(() => { sub.textContent = ''; }, 1500);

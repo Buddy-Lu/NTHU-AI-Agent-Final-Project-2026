@@ -168,3 +168,15 @@ export function validate(tool, args) {
   }
   return null;
 }
+
+// How loud the page plays a clip, in dB, from its delivery and words. The TTS makes every clip about equally loud,
+// so a scream would sound like a mutter without this. Above 0 dB the page soft-clips, so loud lines crunch like a hot mic.
+// Tune by ear.
+export const LOUDNESS = { scream: 8, loud: 4, quiet: -3 };
+export function loudness(style = '', text = '') {
+  // screaming: said so, or shouted in caps ("SHUT UP!", "NOOO!")
+  if (/scream|shriek|screech/i.test(style) || /!/.test(text) && /\b[A-Z]{2,}\s+[A-Z]{2,}\b|\b[A-Z]{4,}!/.test(text)) return LOUDNESS.scream;
+  if (/shout|yell|furious|loud|rage|tantrum|roar|snap/i.test(style)) return LOUDNESS.loud;
+  if (/whisper|mumbl|mutter|quiet|soft|breath|bored|lazy|flat|sleepy/i.test(style)) return LOUDNESS.quiet;
+  return 0;
+}

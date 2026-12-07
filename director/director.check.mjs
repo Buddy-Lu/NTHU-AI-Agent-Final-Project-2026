@@ -34,7 +34,8 @@ assert.deepEqual(siri.events, ['gate', 'talk', 'gate', 'talk', 'gate', `sleep ${
 
 // a quiet card tells a story
 const suno = await show(['suno']);
-assert.match(suno.turns[2].note, /telling your story "The song stuck in the elevator"/);
+assert.match(suno.turns[2].note, /reminds you of a memory of yours: "The song stuck in the elevator"/);
+assert.doesNotMatch(suno.turns[2].note, /stays in|has gone silent/);
 assert.equal(suno.turns[2].card, undefined);
 
 // bait: answered in its own tangent turn, not in the reaction; the next card steers back
