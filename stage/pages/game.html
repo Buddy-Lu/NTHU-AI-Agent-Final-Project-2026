@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- The Password Game's browser, as the show uploads it (/game/frame), for OBS and the console's picture.
+     It sits over the tier board and is transparent when no game frame is live. -->
+<meta charset="utf-8">
+<title>Password Game</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  img { width: 100%; height: 100%; object-fit: contain; background: #fff9e9; }
+  img[hidden] { display: none; }
+</style>
+<img id="frame" alt="The browser Shiori is playing in" hidden>
+<script>
+  const frame = document.getElementById('frame');
+  let busy = false;
+  setInterval(async () => {
+    if (busy) return; busy = true;
+    try {
+      const r = await fetch('/game/frame', { cache: 'no-store' });   // 404 when no game is running
+      if (!r.ok) { frame.hidden = true; return; }
+      const old = frame.src; frame.src = URL.createObjectURL(await r.blob()); frame.hidden = false;
+      if (old) URL.revokeObjectURL(old);
+    } catch { frame.hidden = true; } finally { busy = false; }
+  }, 500);
+</script>

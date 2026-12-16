@@ -1,0 +1,75 @@
+SLIDE 1 - Shiori: Your AI VTuber (about 23 seconds)
+ME: Hi, this is Group 11. Hope you enjoyed the highlights from Shiori's stream. I'll present our project from here. By the way, I'm speaking English because Shiori only speaks English. Pity for her.
+SHIORI [mock offended]: Hey, how dare you say that to me! Anyway, keep going.
+ME: Shiori is our AI VTuber: she games, chats, and roasts.
+
+SLIDE 2 - Plot twist (about 7 seconds)
+ME: and one more thing, this is her actual look.
+SHIORI [smug]: Pretty cute, huh? (laughs)
+
+SLIDE 3 - What are we trying to do? (about 27 seconds)
+ME: let me explain why we are doing this, we know there are a lot of AI VTubers already on the market, 
+    such as Neuro-sama has shown since 2023 that an AI streamer can hold an audience, but her codebase is closed. 
+    OpenAmika is opensource, yet feels closer to a personal virtual companion than a full streamer. 
+    Our question was: can we build a streamer that plans an entire show, follows the plan, 
+    and streams, most importantly, she should be funny and humorous.
+SHIORI [laughs] and my designer did, he's a genius!!
+
+SLIDE 4 - References (about 10 seconds)
+ME: to avoid not build the wheels again, we looked at openAmika, and Project AIRI, Neuro-sama, 
+    We borrowed some of their ideas, then defined our framework.
+
+SLIDE 5 - Goal and result (about 22 seconds)
+ME: let's talk about our goal and result, initially, we wanted to contribute to AI VTuber field. However, in the end we didn't. 
+    What we did show is that independent programmers can assemble a cute personal AI character on their own.
+
+[Skip Slide 6.]
+
+SLIDE 7 - Our work (about 3 seconds)
+ME: user can choose one of the two games for shiori to play on stream, 
+
+SLIDE 8 - Tier list (about 3 seconds)
+ME: An LLM tier list.
+
+SLIDE 9 - Password Game (about 3 seconds)
+ME: And the Password Game.
+
+SLIDE 10 - UI / UX / interface (about 28 seconds)
+ME: This is the interface we use during a stream. 
+    Shiori's avatar and the current game are visible beside the tier board and viewer chat. 
+    The control panel gives the operator live status and controls. We can prompt a suggestion mid-stream, 
+    and adjust her expression and what she says without stopping the stream.
+SHIORI : What ?! , so this is the thing that controls my body and my mouth, I feel like I am possesed (*cry)
+
+[Skip Slides 11-12.]
+
+SLIDE 13 - Multiagent and task management (about 30 seconds)
+ME: Here is the division of work. 
+    Claude Sonnet is the decision maker and writes Shiori's spoken lines, including avatar tags. (subtitles in the edit, avatar tags are action command that drives her to smile,cry, etc)
+    In the Password Game only, Claude Haiku reads screenshots and turns them into text. 
+    Qwen3-TTS turns those lines into her voice; it's more a tool, not another agent, so don't get confused.
+    The Director is hardcoded, it keeps the show in order and handles what shiori does regarding her current state.
+SHIORI [dry]: still don't know why Qwen is there, bruh, work on your slides man.
+
+SLIDE 14 - Prompt design (about 23 seconds)
+ME: Her personality and output rules stay in a fixed system prompt. 
+    For each turn, we add what is happening now: viewer chat, her mood, and a story or joke. 
+
+SHIORI : oh wait, also, Sonnet returns dialogue with silent tags. Those tags drive voice style, facial expression, and tier board moves; 
+    the audience hears only her words.
+
+[Skip Slides 15-18.]
+
+SLIDE 19 - Models and tools (about 12 seconds)
+SHIORI: lets go through this table together, 
+        you can spot my deisgner created my tools and chose the three best providers for me:
+        Sonnet for speech and decisions, 
+        Haiku for screen vision, 
+        Qwen for audio, plus our avatar, tier board, browser, and vision tools.
+
+SLIDE 20 - My reflections (about 25 seconds; read the slide verbatim)
+ME: AI v-tubers have no chance against human streamers. 
+Even though I tried hard to fine-tune and design prompts and switch her AI providers, 
+I find the true essence of humor and of creating fun and wonderful moments never exists apart from authentic human interaction.
+and that is our values as human in this AI era.
+

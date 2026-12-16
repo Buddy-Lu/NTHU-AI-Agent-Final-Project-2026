@@ -2,8 +2,7 @@
 // hands over each viewer message. It never sends chat messages.
 //   node chat/twitch.mjs <channel>     show the channel's chat on the overlay (avatar server running)
 import { pathToFileURL } from 'node:url';
-import { postChat } from './chat.mjs';
-import { createGuard, createGate } from '../agent/guard.mjs';
+import { postChat } from './bots.mjs';
 
 const URL_TWITCH = 'wss://irc-ws.chat.twitch.tv:443';
 
@@ -24,11 +23,16 @@ export function parseLine(line) {
   return text ? { user: m[1].slice(0, 25), text } : null;
 }
 
+// A name in Chinese/Japanese/Korean script can't be read aloud by her English voice: she gets "someone" instead.
+const UNREADABLE = /[\p{Script=Han}\p{Script=Bopomofo}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+export const speakable = m => UNREADABLE.test(m.user ?? '') ? { ...m, user: 'someone' } : m;
+
 // Keeps the newest messages until her next turn takes them; older ones are dropped when chat is busy.
+// Names are made speakable here, so the prompts never see them (the overlay still shows the real name).
 export function createInbox(max = 5) {
   let items = [];
   return {
-    add: m => { items = [...items, m].slice(-max); },
+    add: m => { items = [...items, speakable(m)].slice(-max); },
     take: () => items.splice(0),
   };
 }
@@ -75,12 +79,10 @@ export function connectTwitch(channel, onMessage, { Socket = WebSocket, retryMs 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const channel = channelName(process.argv[2]);
   if (!channel) { console.error('usage: node chat/twitch.mjs <channel>'); process.exit(1); }
-  const check = createGuard();
-  const gate = createGate(m => check(`${m.user}: ${m.text}`), async m => {
+  const { joined } = connectTwitch(channel, async m => {
     console.log(`  [twitch] ${m.user}: ${m.text}`);
     await postChat(m).catch(e => console.error(`  [twitch] overlay: ${e.message}`));
   });
-  const { joined } = connectTwitch(channel, gate);
   await joined;
   console.log(`joined #${channel} (read-only). Ctrl+C to stop.`);
 }

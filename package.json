@@ -1,8 +1,6 @@
 {
   "scripts": {
-    "check": "node tests/check.mjs",
-    "check:desk": "node tests/desk.check.mjs",
-    "game": "node director/password-game.mjs"
+    "game": "node shows/password-game/main.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",

@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shiori · Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* The operator's console: the broadcast picture in the middle, an island of controls on the right, a player bar below.
+   Before show: what stays set all stream (show, looks, a voice test, Start). Live: what is fired during the stream. */
+@font-face{font-family:Fredoka;src:url(console/Fredoka-Bold.ttf);font-weight:700}
+:root{--bg:#000;--s1:#1c1c1f;--s2:#28282c;--s3:#333338;--s4:#3e3e44;--line:#34343a;--text:#fff;--muted:#a7a7a7;--dim:#6b6b6b;--blue:#87ceeb;--r:8px;--sans:"Figtree",system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100vw;height:100vh;overflow:hidden;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+body{display:grid;grid-template-rows:1fr 84px;gap:16px;padding:16px 16px 8px}
+.panel{background:var(--s1);border-radius:22px;overflow:hidden;box-shadow:inset 0 0 0 1px #fff}
+.eyebrow{font-size:12px;font-weight:600;color:var(--muted)}
+.mid{display:grid;grid-template-columns:1fr 340px;gap:16px;min-height:0}
+/* the broadcast picture, laid out like the OBS scene (shows/skits/obs Shiori_Skit.json) and kept 16:9 */
+.program{display:grid;place-items:center;padding:16px}
+.screen{border-radius:14px;overflow:hidden;background:#000}
+#stagebox{position:relative;width:1920px;height:1080px;transform-origin:0 0;overflow:hidden;background:#000}
+#stagebox>*{position:absolute;border:0}
+#stagebox .chatbg{left:0;top:0;width:420px;height:1080px;background:#141418}
+#stagebox .pwcard{left:420px;top:0;width:1500px;height:1080px;display:grid;place-items:center;background:#eef3fa;color:#1d2433;font:700 96px/1.1 system-ui,sans-serif;text-align:center}
+#stagebox .pwcard small{display:block;font-size:44px;font-weight:500;color:#5b6475;margin-top:24px}
+#stagebox [hidden]{display:none}
+/* the island */
+.side{overflow-y:auto;scrollbar-width:none;padding:20px;display:flex;flex-direction:column;gap:20px;position:relative}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:999px;background:var(--s2);box-shadow:inset 0 0 0 1px var(--line)}
+.modes button{height:34px;border-radius:999px;font-weight:700;font-size:13px;color:var(--muted);transition:background .15s,color .15s}
+.modes button.on{background:var(--text);color:#000}
+.mode-live .only-setup,.mode-setup .only-live{display:none}
+.cur{display:flex;align-items:center;gap:14px}
+.face{width:64px;height:64px;flex:none;border-radius:var(--r);background:var(--s3) url(console/shiori.png) 50% 6%/240% auto no-repeat;transition:box-shadow .3s}
+.face.talk{animation:talk 1.6s ease-in-out infinite}
+@keyframes talk{0%,100%{box-shadow:0 0 0 2px var(--blue),0 0 0 0 #87ceeb00}50%{box-shadow:0 0 0 2px var(--blue),0 0 14px 4px #87ceeb66}}
+.big{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;line-height:1.2;margin-top:2px}
+.ind{width:18px;height:14px;flex:none;display:flex;align-items:center;justify-content:center;gap:2px;color:var(--blue)}
+.ind.dots i{width:4px;height:4px;border-radius:9px;background:currentColor;animation:dot 1s infinite}
+.ind.dots i:nth-child(2){animation-delay:.15s}.ind.dots i:nth-child(3){animation-delay:.3s}
+@keyframes dot{0%,60%,100%{opacity:.25;transform:none}30%{opacity:1;transform:translateY(-3px)}}
+.ind.eq{align-items:flex-end}
+.ind.eq i{width:3px;border-radius:2px;background:currentColor;animation:eq .9s ease-in-out infinite}
+.ind.eq i:nth-child(1){animation-delay:-.3s}.ind.eq i:nth-child(2){animation-delay:-.6s}
+@keyframes eq{0%,100%{height:4px}50%{height:14px}}
+.ind svg{width:16px;height:16px;transform:rotate(-90deg)}
+/* which show to run */
+.shows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;border-radius:20px;background:var(--s2)}
+.show{display:flex;align-items:center;gap:10px;padding:6px;border-radius:16px;color:var(--muted);text-align:left;transition:background .15s,color .15s}
+.show:hover{color:var(--text)}.show:disabled{cursor:default}
+.show b{font-size:13px;line-height:1.2}
+.show.on{background:var(--s4);color:var(--text);box-shadow:inset 0 0 0 1.5px var(--blue)}
+.cover{flex:none;width:40px;height:40px;border-radius:10px;overflow:hidden}
+.cover.tier{display:grid;grid-template-rows:repeat(5,1fr);gap:2px;padding:6px;background:#232327}
+.cover.tier i{border-radius:1.5px}
+.cover.tier i:nth-child(1){width:40%}.cover.tier i:nth-child(2){width:80%}.cover.tier i:nth-child(3){width:58%}.cover.tier i:nth-child(4){width:100%}.cover.tier i:nth-child(5){width:48%}
+.cover.pw{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;background:#fff9e6}
+.cover.pw .dots{width:76%;height:9px;border-radius:2px;background:#fff;box-shadow:inset 0 0 0 1px #c9c2ad}
+.cover.pw .chip{width:76%;height:5px;border-radius:1.5px}.cover.pw .chip.bad{background:#f8b6b6}.cover.pw .chip.ok{background:#b7f2b0}
+.sec-label{align-self:flex-start;font-size:13px;font-weight:700;color:var(--muted);margin:4px 4px -10px 22px}
+/* a look group: one pill; on hover its options pop out to the left, over the picture */
+.group{border-radius:22px;background:var(--s2);padding:6px}
+.group>.trig{display:flex;align-items:center;justify-content:space-between;height:40px;padding:0 10px 0 16px;border-radius:999px;font-weight:700;font-size:14px}
+.group>.trig em{font-style:normal;color:var(--muted);font-weight:600;display:flex;align-items:center;gap:6px}
+.group>.trig svg{width:14px;height:14px;transform:rotate(90deg)}
+.group.open{background:var(--s3)}
+.pop{position:fixed;z-index:10;display:none;border-radius:20px;background:rgba(40,40,44,.95);backdrop-filter:blur(16px);box-shadow:0 0 0 1px var(--line),0 18px 50px #000c}
+.pop.open{display:block;animation:pop .16s ease-out}
+@keyframes pop{from{opacity:0;transform:translateX(10px)}}
+.pop span{position:absolute;cursor:pointer;display:flex;align-items:center;justify-content:center;white-space:nowrap;border-radius:999px;border:1.5px solid #fff;background:var(--s3);font-weight:600;color:var(--text);transition:background .1s}
+.pop span:hover{background:#4a4a4a;box-shadow:0 6px 18px #000a;z-index:2}
+.pop span.on,.pop span.on:hover{background:var(--text);color:#000}
+.pop span.flash{background:var(--blue);color:#000}
+.pop .emo{font-style:normal;font-size:1.45em;line-height:1;margin-left:6px}
+/* text boxes: TTS test and Whisper */
+.box{height:44px;border-radius:999px;background:var(--s2);display:flex;align-items:center;gap:12px;padding:0 6px 0 18px;color:var(--muted);box-shadow:inset 0 0 0 1px var(--blue)}
+.box svg{width:18px;height:18px;flex:none}
+.box input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--text);font:inherit;font-size:13px}
+.box input::placeholder{color:var(--muted)}
+.box:focus-within{box-shadow:inset 0 0 0 1.5px #b5e3f5}
+.box .send{width:32px;height:32px;flex:none;border-radius:999px;background:var(--s4);display:grid;place-items:center;color:var(--text)}
+.box .send:disabled{opacity:.4;cursor:default}
+.box.shake,.ctrl.shake,.start.shake{animation:shake .45s cubic-bezier(.36,.07,.19,.97)}
+@keyframes shake{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(4px)}30%,50%,70%{transform:translateX(-7px)}40%,60%{transform:translateX(7px)}}
+.note{font-size:12px;color:var(--muted);padding:0 4px;min-height:17px;margin-top:-10px}
+.note.bad{color:#fca5a5}
+.say{margin-top:auto;display:flex;flex-direction:column;gap:10px}
+/* Start: the one green pill; red and shaking when the server or the voice is not ready */
+.start{display:flex;align-items:center;justify-content:center;height:42px;margin-top:auto;flex:none;border-radius:999px;background:#22c55e2e;box-shadow:inset 0 0 0 1.5px #22c55e;backdrop-filter:blur(12px);color:#4ade80;font-size:14px;font-weight:700;transition:transform .12s,background .15s}
+.start:hover{transform:scale(1.02);background:#22c55e47}.start:active{transform:scale(.98)}
+.start.going{opacity:.6;pointer-events:none}
+.start.blocked{background:#ef44441f;box-shadow:inset 0 0 0 1.5px #ef4444;color:#fca5a5}.start.blocked:hover{background:#ef444433}
+.start:disabled{opacity:.45;cursor:default;transform:none}
+.start.stop{background:#ef44441f;box-shadow:inset 0 0 0 1.5px #ef4444;color:#fca5a5}.start.stop:hover{background:#ef444433}.start.stop.armed{background:#ef4444;color:#fff}
+/* live: two square tiles */
+.ctrls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ctrl{aspect-ratio:1;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:16px;border-radius:20px;background:var(--s2);text-align:left;box-shadow:inset 0 0 0 1px transparent;transition:background .15s,box-shadow .15s}
+.ctrl:hover{background:var(--s3)}
+.ctrl .ic{width:22px;height:22px;margin-bottom:10px;color:var(--muted)}.ctrl .ic svg{width:22px;height:22px}
+.ctrl b{margin-top:auto;font-size:15px}.ctrl small{font-size:12px;color:var(--muted)}
+.ctrl em{font-style:normal;font-size:12px;font-weight:600;color:var(--dim);margin-top:6px;height:18px;line-height:18px}
+.ctrl.armed{box-shadow:inset 0 0 0 1px var(--blue)}.ctrl.armed .ic,.ctrl.armed em{color:var(--blue)}
+.ctrl.used{cursor:default;opacity:.5}.ctrl.used:hover{background:var(--s2)}
+.ctrl.err em{color:#fca5a5}
+/* live: where the show is */
+.seg{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:20px;background:var(--s2)}
+.seg-name{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:800;letter-spacing:-.01em;line-height:1.1;margin-top:-6px}
+.tag{flex:none;height:20px;padding:0 8px;border-radius:999px;background:#fff;color:#000;font-size:11px;font-weight:700;letter-spacing:.02em;display:inline-flex;align-items:center}
+.tag[hidden]{display:none}
+.seg-card{display:flex;align-items:center;gap:12px}
+.seg-card .art{width:52px;height:52px;flex:none;border-radius:14px;background:#fff;display:grid;place-items:center;overflow:hidden;color:#000;font-size:24px;font-weight:800}
+.seg-card .art img{width:40px;height:40px;object-fit:contain}
+.seg-card small{display:block;font-size:12px;color:var(--muted)}
+.seg-card b{font-size:15px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
+.steps{display:grid;grid-auto-flow:column;gap:4px}
+.steps i{height:4px;border-radius:9px;background:var(--s4)}.steps i.done{background:var(--text)}.steps i.now{background:var(--blue)}
+.queue{display:flex;align-items:center;gap:10px;padding:0 4px;font-size:12px;color:var(--muted)}
+.queue[hidden]{display:none}
+#qdots{display:flex;gap:4px}#qdots i{width:6px;height:6px;border-radius:9px;background:var(--s4)}#qdots i.on{background:var(--blue)}
+/* popover option grids */
+/* the player bar */
+.player{display:grid;grid-template-columns:1fr 720px 1fr;align-items:center;gap:32px;padding:0 20px}
+.brand{display:flex;align-items:center;gap:16px}
+.brand b{display:inline-flex;align-items:center;height:40px;padding:0 20px;border:2px solid var(--blue);border-radius:999px;font:700 22px Fredoka,sans-serif}
+.yt{width:30px;height:21px;color:#ff0033}
+.center{display:flex;flex-direction:column;gap:12px}
+.meta{display:flex;align-items:center;justify-content:center;gap:8px;height:24px;font-size:13px;color:var(--muted);white-space:nowrap}
+.meta b{color:var(--text);font-weight:600}
+.cd{color:var(--blue);font-weight:700;font-variant-numeric:tabular-nums}
+.prog{display:grid;grid-template-columns:44px 1fr 44px;gap:12px;align-items:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.prog span{display:inline-block;transform-origin:right center}.prog span:last-child{text-align:right}
+.prog .bump{animation:bump 1.2s ease-out}
+@keyframes bump{0%,30%{color:var(--blue);transform:scale(1.25)}}
+.bar{height:4px;border-radius:999px;background:var(--s4);overflow:hidden}.bar>i{display:block;height:100%;width:0;background:var(--text);border-radius:999px}
+.player .r{display:flex;justify-content:flex-end;align-items:center}
+/* settings: a gear in the corner; its card holds the links' state, the live URL and the bot switch */
+.gear{position:relative;width:44px;height:44px;border-radius:999px;display:grid;place-items:center;color:var(--muted);transition:background .15s,color .15s}
+.gear:hover,.gear[aria-expanded=true]{background:var(--s2);color:var(--text)}
+.gear svg{width:22px;height:22px;transition:transform .3s}.gear[aria-expanded=true] svg{transform:rotate(45deg)}
+.gear .badge{position:absolute;top:9px;right:9px;width:8px;height:8px;border-radius:9px;background:#ef4444;box-shadow:0 0 0 2px #000;display:none}
+.gear.bad .badge{display:block}
+.settings{position:fixed;right:16px;bottom:92px;z-index:20;width:340px;padding:16px;border-radius:22px;background:var(--s1);box-shadow:inset 0 0 0 1px #fff,0 24px 60px #000c;display:flex;flex-direction:column;gap:12px;animation:rise .16s ease-out}
+.settings[hidden]{display:none}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+.s-title{font-size:16px;font-weight:800;padding:2px 4px 0}
+.s-group{border-radius:16px;background:var(--s2);padding:4px}
+.s-row{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:8px 12px;font-size:13px;font-weight:600;text-align:left}
+.s-item+.s-item{border-top:1px solid var(--line)}
+.s-row em{margin-left:auto;font-style:normal;font-weight:500;color:var(--muted);text-align:right}
+.s-err{margin:-4px 12px 8px 29px;font-size:12px;line-height:1.35;color:#fca5a5;overflow-wrap:anywhere}
+.s-err:empty{display:none}
+.s-url{display:flex;gap:8px;margin:0 12px 10px 29px}
+.s-url input{flex:1;min-width:0;height:30px;border-radius:999px;border:0;outline:0;padding:0 12px;background:var(--s3);color:var(--text);font:inherit;font-size:12px;box-shadow:inset 0 0 0 1px var(--line)}
+.s-url input:focus{box-shadow:inset 0 0 0 1px var(--blue)}
+.dot{width:7px;height:7px;border-radius:9px;flex:none;background:var(--dim)}
+.dot.ok{background:#22c55e;box-shadow:0 0 0 3px #22c55e33}.dot.bad{background:#ef4444;box-shadow:0 0 0 3px #ef444433}
+.s-toggle{justify-content:space-between;gap:16px}
+.s-toggle b{display:block;font-size:13px}.s-toggle small{display:block;margin-top:2px;font-size:12px;font-weight:500;color:var(--muted)}
+.toggle{width:34px;height:20px;border-radius:999px;background:var(--text);position:relative;flex:none;transition:background .15s}
+.toggle::after{content:"";position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:999px;background:#000}
+.toggle.off{background:var(--s4)}.toggle.off::after{right:auto;left:3px;background:var(--dim)}
+</style>
+</head>
+<body>
+<div class="mid">
+  <section class="panel program" id="program"><div class="screen" id="screen"><div id="stagebox">
+    <div class="chatbg"></div>
+    <iframe data-src="/chat.html" style="left:0;top:0;width:420px;height:1080px" scrolling="no" title="Chat"></iframe>
+    <iframe id="pv-board" data-src="/board.html" style="left:420px;top:0;width:1500px;height:1080px" scrolling="no" title="Tier board"></iframe>
+    <div class="pwcard" id="pv-pw" hidden><div>🔒 The Password Game<small>Shiori plays it when the show starts</small></div></div>
+    <iframe data-src="/game.html" style="left:420px;top:0;width:1500px;height:1080px" scrolling="no" title="Password Game"></iframe>
+    <iframe id="pv-avatar" data-src="/avatar.html?embed=1&amp;watch=1" style="left:1456px;top:682px;width:620px;height:620px" scrolling="no" title="Shiori"></iframe>
+    <iframe data-src="/subtitles.html" style="left:420px;top:480px;width:1036px;height:600px" scrolling="no" title="Subtitles"></iframe>
+  </div></div></section>
+  <aside class="panel side mode-setup" id="side">
+    <div class="modes" role="tablist"><button data-mode="setup">Before show</button><button data-mode="live">Live</button></div>
+    <div class="cur"><div class="face" id="face"></div><div><p class="eyebrow">Now</p><p class="big"><span class="ind" id="nowInd"></span><span id="nowText">Connecting…</span></p></div></div>
+    <div class="shows only-setup">
+      <button class="show" data-show="tier"><span class="cover tier"><i style="background:#ff7f7f"></i><i style="background:#ffbf7f"></i><i style="background:#ffdf7f"></i><i style="background:#ffff7f"></i><i style="background:#bfff7f"></i></span><b>Tier List</b></button>
+      <button class="show" data-show="password"><span class="cover pw"><span class="dots"></span><span class="chip bad"></span><span class="chip ok"></span><span class="chip ok"></span></span><b>Password Game</b></button>
+    </div>
+    <p class="sec-label only-setup">Make her look good?</p>
+    <div class="group only-setup" data-pop="expr"><div class="trig">Expression<em><b id="v-expr"></b></em></div></div>
+    <div class="group only-setup" data-pop="outfit"><div class="trig">Outfit<em><b id="v-outfit"></b></em></div></div>
+    <div class="group only-setup" data-pop="fx"><div class="trig">Effects<em><b id="v-fx"></b></em></div></div>
+    <div class="group only-setup" data-pop="gest"><div class="trig">Gesture<em><b id="v-gest"></b></em></div></div>
+    <div class="box only-setup" id="ttsBox"><span id="i-say"></span><input id="ttsText" placeholder="TTS test" maxlength="500" aria-label="Text for Shiori to say"><button class="send" id="ttsSend" title="Say it"></button></div>
+    <p class="note only-setup" id="ttsNote"></p>
+    <button class="start only-setup" id="start">Start</button>
+    <div class="ctrls only-live">
+      <button class="ctrl" id="extend"><span class="ic" id="i-ext"></span><b>Extend</b><small id="extDesc">One more story</small><em></em></button>
+      <button class="ctrl" id="speed"><span class="ic" id="i-sk"></span><b>Speed up</b><small id="spdDesc">Rank the rest fast</small><em></em></button>
+    </div>
+    <div class="seg only-live">
+      <span class="eyebrow" id="segShow">Tier List</span>
+      <p class="seg-name"><span class="tag" id="topicTag">Topic</span><span id="segName">Waiting for the show</span></p>
+      <div class="seg-card"><span class="art" id="art"></span><div><small>Working on</small><b id="cardName">—</b></div></div>
+      <div class="steps" id="steps"></div>
+    </div>
+    <div class="say only-live">
+      <div class="box" id="whBox"><span id="i-wh"></span><input id="whText" placeholder="Whisper" maxlength="500" aria-label="Private note for Shiori"><button class="send" id="whSend" title="Send note"></button></div>
+      <div class="queue" id="queue" hidden><span id="qdots"></span><span id="qtext"></span></div>
+      <button class="start stop" id="stop">Stop show</button>
+    </div>
+  </aside>
+</div>
+<div class="pop" id="expr"></div><div class="pop" id="fx"></div><div class="pop" id="gest"></div><div class="pop" id="outfit"></div>
+<footer class="player">
+  <div class="brand"><b>Shiori</b><svg class="yt" viewBox="0 0 26 18" fill="currentColor"><rect width="26" height="18" rx="5"/><path d="M10.5 5v8l7-4z" fill="#000"/></svg></div>
+  <div class="center">
+    <div class="meta"><span class="ind" id="barInd"></span><b id="barText">Connecting…</b><span class="cd" id="cd"></span></div>
+    <div class="prog" id="clock"><span>0:00</span><div class="bar"><i></i></div><span>-10:00</span></div>
+  </div>
+  <div class="r"><button class="gear" id="gear" title="Settings" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><i class="badge"></i></button></div>
+</footer>
+<div class="settings" id="settings" hidden>
+  <p class="s-title">Settings</p>
+  <div class="s-group">
+    <div class="s-item" id="row-server"><div class="s-row"><span class="dot"></span><span>Server</span><em></em></div><p class="s-err"></p></div>
+    <div class="s-item" id="row-director"><div class="s-row"><span class="dot"></span><span>Director</span><em></em></div><p class="s-err"></p></div>
+    <div class="s-item" id="row-voice"><div class="s-row"><span class="dot"></span><span>Voice</span><em></em></div><p class="s-err"></p></div>
+    <div class="s-item" id="row-chat"><div class="s-row"><span class="dot"></span><span>YouTube chat</span><em></em></div><p class="s-err"></p>
+      <div class="s-url"><input id="ytUrl" placeholder="Paste the live URL, then Enter" aria-label="YouTube live URL"></div></div>
+  </div>
+  <div class="s-group">
+    <button class="s-row s-toggle" id="bots"><span><b>Bot chat</b><small>Scripted viewers in chat</small></span><span class="toggle"></span></button>
+  </div>
+</div>
+<script type="module">
+import { EMOTIONS, EFFECTS, GESTURES, OUTFITS, POSES } from '/catalog.mjs';
+const $ = id => document.getElementById(id);
+const I = {
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>',
+  speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
+  skip: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5v14l10-7z"/><rect x="16.5" y="5" width="2.5" height="14" rx="1"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>',
+  whisper: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>',
+  chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>',
+};
+$('i-say').innerHTML = I.speaker; $('ttsSend').innerHTML = I.play; $('i-wh').innerHTML = I.whisper; $('whSend').innerHTML = I.send;
+$('i-ext').innerHTML = I.plus; $('i-sk').innerHTML = I.skip;
+document.querySelectorAll('.trig em').forEach(e => e.insertAdjacentHTML('beforeend', I.chev));
+const shake = el => { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); };
+const post = async (path, body) => {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+};
+
+// ---- what the server says ----
+let s = null, connected = false, offset = 0, pb = null, pbFailed = false, cards = {}, mode = null, launching = null;
+const events = new EventSource('/control/events');
+events.onmessage = e => {
+  const next = JSON.parse(e.data);
+  if (s?.runId === next.runId && next.revision < s.revision) return;
+  const newRun = next.status === 'running' && next.runId !== s?.runId;
+  s = next; connected = true; offset = s.serverTime - Date.now();
+  if (mode === null || newRun) setMode(s.status === 'running' ? 'live' : 'setup');
+  if (launching && s.status === 'running') { clearTimeout(launching); launching = null; }
+  render();
+};
+events.onerror = () => { connected = false; render(); };
+new EventSource('/board-events').onmessage = e => { for (const c of JSON.parse(e.data).cards || []) cards[c.id] = c; render(); };
+const poll = async () => {
+  try { const r = await fetch('/playback/state', { cache: 'no-store', signal: AbortSignal.timeout(4000) }); pb = await r.json(); pbFailed = !r.ok; }
+  catch { pbFailed = true; }
+  render();
+};
+poll(); setInterval(poll, 3000);
+
+// ---- Before show / Live ----
+const setMode = m => { mode = m; $('side').className = `panel side mode-${m}`; document.querySelectorAll('.modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === m)); };
+document.querySelector('.modes').onclick = e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); };
+let picked = localStorage.getItem('shiori.show') === 'password' ? 'password' : 'tier';
+document.querySelectorAll('.show').forEach(b => b.onclick = () => { picked = b.dataset.show; localStorage.setItem('shiori.show', picked); render(); });
+const running = () => connected && s?.status === 'running';
+const showNow = () => running() ? (s.activityName === 'password-game' ? 'password' : 'tier') : picked;
+
+// ---- her looks: one popover grid per group, sent straight to the avatar (/cmd) ----
+const EMOJI = {
+  expr: { neutral: '😐', smile: '🙂', happy: '😄', laugh: '😂', excited: '🤩', sad: '😢', cry: '😭', angry: '😠', pout: '😤', scared: '😨', panic: '😰', surprised: '😲', confused: '😕', disgust: '🤢', smug: '😏', shy: '😳', teasing: '😜', sleepy: '😴', thinking: '🤔' },
+  fx: { blush: '😊', sweat: '😅', tears: '🥲', dizzy_eyes: '😵‍💫', star_eyes: '✨', question: '❓', gloom: '🌧️', grin: '😬', lollipop: '🍭', sunglasses: '😎', shades_up: '🕶️', odd_eye: '👁️' },
+  gest: { nod: '✅', shake: '🙅', tilt: '🤨', look_away: '🙄', bounce: '🐇', startle: '😱', shiver: '🥶', lean_in: '👀', sigh: '😮‍💨', sway: '🎵', giggle: '🤭' },
+  outfit: { hoodie: '🐱', hoodie_down: '🐾', jacket: '🧥', default: '🧍', arms_crossed: '💢' },
+};
+const SHORT = { hoodie_down: 'Hood down' };
+const MENUS = {
+  expr: { cols: 5, pw: 142, items: Object.entries(EMOTIONS).map(([k, v]) => [k, v.label]) },
+  fx: { cols: 4, pw: 172, items: Object.entries(EFFECTS).map(([k, v]) => [k, v.label]) },
+  gest: { cols: 4, pw: 156, items: Object.entries(GESTURES).map(([k, v]) => [k, v.label]) },
+  outfit: { cols: 3, pw: 156, items: [...Object.entries(OUTFITS), ...Object.entries(POSES)].map(([k, v]) => [k, SHORT[k] || v.label]) },
+};
+const look = { emotion: 'neutral', effects: new Set(), outfit: 'hoodie', pose: 'default' };   // the avatar page's starting state
+for (const [id, m] of Object.entries(MENUS))
+  $(id).innerHTML = m.items.map(([k, label]) => `<span data-k="${k}">${label}<i class="emo">${EMOJI[id][k] || ''}</i></span>`).join('');
+const cmd = (tool, args) => post('/cmd', { tool, args }).catch(e => { $('ttsNote').textContent = e.message; $('ttsNote').className = 'note only-setup bad'; });
+const showLook = () => {
+  for (const p of $('expr').children) p.classList.toggle('on', p.dataset.k === look.emotion);
+  for (const p of $('fx').children) p.classList.toggle('on', look.effects.has(p.dataset.k));
+  for (const p of $('outfit').children) p.classList.toggle('on', p.dataset.k === look.outfit || p.dataset.k === look.pose);
+  $('v-expr').textContent = EMOTIONS[look.emotion].label;
+  $('v-fx').textContent = look.effects.size ? `${look.effects.size} on` : '';
+  $('v-outfit').textContent = `${SHORT[look.outfit] || OUTFITS[look.outfit].label} · ${POSES[look.pose].label}`;
+};
+const HANDLERS = {
+  expr: k => { look.emotion = k; cmd('avatar_express', { emotion: k, intensity: 0.8 }); },
+  fx: k => { const on = !look.effects.has(k); on ? look.effects.add(k) : look.effects.delete(k); cmd('avatar_effect', { effect: k, on }); },
+  gest: (k, p) => { p.classList.add('flash'); setTimeout(() => p.classList.remove('flash'), 600); cmd('avatar_gesture', { gesture: k }); },
+  outfit: k => { if (OUTFITS[k]) { look.outfit = k; cmd('avatar_outfit', { outfit: k }); } else { look.pose = k; cmd('avatar_outfit', { pose: k }); } },
+};
+for (const id in HANDLERS) $(id).onclick = e => { const p = e.target.closest('span'); if (p) { HANDLERS[id](p.dataset.k, p); showLook(); } };
+showLook();
+// pills sit in fixed cells; near the pointer they grow (real size, so the text stays sharp)
+const CW0 = 14, CH = 60, PH = 46, FS = 16, PAD = 16;
+for (const group of document.querySelectorAll('.group')) {
+  const pop = $(group.dataset.pop), pills = [...pop.children], { cols, pw: PW } = MENUS[group.dataset.pop], CW = PW + CW0;
+  pop.style.width = cols * CW + PAD * 2 + 'px'; pop.style.height = Math.ceil(pills.length / cols) * CH + PAD * 2 + 'px';
+  const cell = i => ({ x: PAD + (i % cols) * CW + CW / 2, y: PAD + Math.floor(i / cols) * CH + CH / 2 });
+  const place = pt => pills.forEach((p, i) => {
+    const c = cell(i), k = pt ? 1 + .35 * Math.max(0, 1 - Math.hypot(pt.x - c.x, pt.y - c.y) / 130) ** 2 : 1;
+    const w = Math.round(PW * k), h = Math.round(PH * k);
+    Object.assign(p.style, { left: Math.round(c.x - w / 2) + 'px', top: Math.round(c.y - h / 2) + 'px', width: w + 'px', height: h + 'px', fontSize: (FS * k).toFixed(1) + 'px', zIndex: Math.round(k * 10) });
+  });
+  place(null);
+  let pt = null, frame = 0, timer = 0;
+  pop.onmousemove = e => { const r = pop.getBoundingClientRect(); pt = { x: e.clientX - r.left, y: e.clientY - r.top }; frame ||= requestAnimationFrame(() => { frame = 0; place(pt); }); };
+  // opens beside its group; a short delay lets the pointer cross the gap without closing it
+  const open = () => {
+    clearTimeout(timer); const g = group.getBoundingClientRect();
+    document.querySelectorAll('.pop.open,.group.open').forEach(x => x !== pop && x !== group && x.classList.remove('open'));
+    pop.classList.add('open'); group.classList.add('open');
+    pop.style.left = g.left - 12 - pop.offsetWidth + 'px'; pop.style.top = Math.max(8, Math.min(g.top - 24, innerHeight - pop.offsetHeight - 8)) + 'px';
+  };
+  const close = () => { timer = setTimeout(() => { pop.classList.remove('open'); group.classList.remove('open'); place(null); }, 180); };
+  group.onmouseenter = open; group.onmouseleave = close; pop.onmouseenter = open; pop.onmouseleave = close;
+}
+
+// ---- TTS test: "(happy) Hello chat" says it in that delivery, through the player page (OBS) ----
+const sayTest = async () => {
+  const input = $('ttsText').value.trim(); if (!input) return;
+  const m = input.match(/^\(([^()]*)\)\s*/), text = (m ? input.slice(m[0].length) : input).trim();
+  const note = $('ttsNote'); note.className = 'note only-setup'; note.textContent = 'Preparing speech…'; $('ttsSend').disabled = true;
+  try { await post('/say', { text, style: (m?.[1] || '').trim().slice(0, 200) }); note.textContent = 'Playing on the player page.'; if ($('ttsText').value.trim() === input) $('ttsText').value = ''; }
+  catch (e) { note.className = 'note only-setup bad'; note.textContent = e.message; shake($('ttsBox')); }
+  finally { $('ttsSend').disabled = false; }
+};
+$('ttsSend').onclick = sayTest; $('ttsText').onkeydown = e => { if (e.key === 'Enter') sayTest(); };   // braces: a handler that returns false blocks the key
+
+// ---- Start: needs the server and the voice; the server launches the picked show ----
+// startErr: why Start is red. A missing link stays red until it is fixed; other failures for a few seconds.
+let startErr = null;
+const notReady = () => !connected ? 'Server offline' : voice().state !== 'ok' ? 'Voice not ready' : null;
+const startFailed = text => { startErr = { text, until: Date.now() + 6000 }; render(); shake($('start')); };
+$('start').onclick = async () => {
+  const why = notReady();
+  if (why) { startErr = { text: why, check: () => !!notReady() }; render(); shake($('start')); return; }
+  startErr = null; launching = -1; render();
+  try {
+    await post('/control/start', { show: picked });
+    // going live and finding the stream on YouTube takes up to ~2 min; then the show reports in (else see the server terminal)
+    if (launching === -1) launching = setTimeout(() => { launching = null; startFailed("Didn't start · see the server terminal"); }, 240000);
+  } catch (e) { launching = null; startFailed(e.message); }
+};
+
+// ---- Stop: two clicks (the first arms it for 3 s); ends the show and the stream, no restart ----
+let stopArm = null;
+$('stop').onclick = async () => {
+  const b = $('stop');
+  if (!stopArm) { b.classList.add('armed'); b.textContent = 'Click again to stop'; stopArm = setTimeout(() => { stopArm = null; b.classList.remove('armed'); b.textContent = 'Stop show'; }, 3000); return; }
+  clearTimeout(stopArm); stopArm = null; b.classList.remove('armed');
+  try { await post('/control/stop', {}); b.textContent = 'Stopped'; if (launching > 0) clearTimeout(launching); launching = null; }
+  catch (e) { b.textContent = e.message.slice(0, 40); shake(b); }
+  setTimeout(() => { b.textContent = 'Stop show'; }, 3000);
+};
+
+// ---- Live: Extend / Speed up, the whisper box ----
+const control = async (action, el) => {
+  if (!running() || !s.segment || el.classList.contains('used') || el.classList.contains('armed')) return;
+  try { const next = await post(`/control/${action}`, { runId: s.runId, segmentId: s.segment.id }); if (next.revision >= s.revision) s = next; render(); }
+  catch (e) { el.classList.add('err'); el.querySelector('em').textContent = e.message.slice(0, 40); shake(el); setTimeout(() => { el.classList.remove('err'); render(); }, 3000); }
+};
+$('extend').onclick = () => control('extend', $('extend')); $('speed').onclick = () => control('skip', $('speed'));
+let whisperReq = null, whErr = '';
+const sendNote = async () => {
+  const text = $('whText').value.trim(); if (!text) return;
+  if (!running() || !s.canWhisper) { shake($('whBox')); return; }
+  if (whisperReq?.text !== text || whisperReq.runId !== s.runId) whisperReq = { runId: s.runId, requestId: crypto.randomUUID(), text };
+  $('whSend').disabled = true;
+  try { const next = await post('/control/whisper', whisperReq); if (next.revision >= s.revision) s = next; if ($('whText').value.trim() === text) $('whText').value = ''; whisperReq = null; render(); }
+  catch (e) { shake($('whBox')); whErr = e.message; render(); setTimeout(() => { whErr = ''; render(); }, 4000); }
+  finally { $('whSend').disabled = false; }
+};
+$('whSend').onclick = sendNote; $('whText').onkeydown = e => { if (e.key === 'Enter') sendNote(); };   // braces: a handler that returns false blocks the key
+
+// ---- settings: the gear, the live URL, bots ----
+const showSettings = on => { $('settings').hidden = !on; $('gear').setAttribute('aria-expanded', on); };
+$('gear').onclick = e => { e.stopPropagation(); showSettings($('settings').hidden); };
+document.addEventListener('click', e => { if (!$('settings').hidden && !$('settings').contains(e.target)) showSettings(false); });
+document.addEventListener('keydown', e => e.key === 'Escape' && showSettings(false));
+addEventListener('blur', () => showSettings(false));   // a click into the broadcast picture never reaches this document
+$('bots').onclick = () => connected && s && post('/control/bots', { on: s.bots === false }).catch(() => shake($('bots')));
+const saveUrl = async () => {
+  const url = $('ytUrl').value.trim() || null;
+  try { const next = await post('/control/youtube', { url }); s = next; render(); $('ytUrl').blur(); }
+  catch (e) { $('row-chat').querySelector('.s-err').textContent = e.message; shake($('ytUrl')); }
+};
+$('ytUrl').onkeydown = e => { if (e.key === 'Enter') saveUrl(); };   // braces: a handler that returns false blocks the key
+$('ytUrl').onchange = saveUrl;
+
+// ---- the four links: ok (green), idle (grey) or bad (red, with the reason) ----
+const voice = () => pbFailed || !pb ? { state: 'bad', text: 'No answer', err: 'The server did not answer /playback/state.' }
+  : !pb.pages ? { state: 'bad', text: 'No player page', err: 'Open OBS, or open /avatar.html in a browser and click it once.' }
+  : pb.tts?.state === 'error' ? { state: 'bad', text: 'Error', err: pb.tts.error }
+  : pb.tts?.state === 'connecting' ? { state: 'idle', text: `${pb.tts.engine} · connecting…`, err: '' }
+  : { state: 'ok', text: `${pb?.tts?.engine || pb.engine} · ready`, err: '' };
+const rows = () => {
+  const director = !connected ? { state: 'idle', text: '—' }
+    : s.status === 'running' ? { state: 'ok', text: s.activityName === 'password-game' ? 'Password Game running' : 'Tier List running' }
+    : s.status === 'disconnected' ? { state: 'bad', text: 'Lost', err: 'The show stopped reporting. Check the server terminal.' }
+    : s.status === 'error' ? { state: 'bad', text: 'Stopped', err: s.error || '' }
+    : s.status === 'completed' ? { state: 'idle', text: 'Show ended' }
+    : { state: 'idle', text: 'Starts with the show' };
+  const c = s?.chat, url = s?.youtube;
+  const chat = !connected ? { state: 'idle', text: '—' }
+    : s.status !== 'running' ? { state: 'idle', text: url ? 'Starts with the show' : 'No live URL' }
+    : !c || c.state === 'off' ? { state: 'idle', text: 'Not connected' }
+    : c.state === 'waiting' ? { state: 'idle', text: 'Waiting for the live' }
+    : c.state === 'reading' ? { state: 'ok', text: 'Reading' }
+    : { state: 'bad', text: 'Stopped', err: c.error || '' };
+  return {
+    'row-server': connected ? { state: 'ok', text: 'Connected' } : { state: 'bad', text: 'Lost, reconnecting…', err: 'Start node stage/server/serve.mjs again.' },
+    'row-director': director, 'row-voice': voice(), 'row-chat': chat,
+  };
+};
+
+// ---- Now: what she is doing ----
+let ringTotal = 0, ringKey = '';
+const now = () => {
+  if (!connected) return { text: 'Server offline' };
+  if (!s || s.status === 'idle') return { text: 'Not started' };
+  if (s.status === 'completed') return { text: 'Show ended' };
+  if (s.status === 'error') return { text: 'Stopped on an error' };
+  if (s.status === 'disconnected') return { text: 'Show lost' };
+  const game = s.activityName === 'password-game';
+  if (s.activity === 'generating') return { text: game ? 'Deciding' : 'Writing lines', ind: 'dots' };
+  if (s.activity === 'playback') return { text: { reaction: 'Chat reaction', extend: 'Extra story', opening: 'Opening', ending: 'Ending', 'final-board': 'Final board' }[s.phase] || 'Playing', ind: 'eq' };
+  if (s.activity === 'chat') return { text: 'Waiting for chat', ind: 'ring' };
+  if (s.activity === 'tool') return { text: `Using a tool${s.gameDetail ? ' · ' + s.gameDetail : ''}`, ind: 'dots' };
+  return { text: 'Getting ready', ind: 'dots' };
+};
+const ring = f => `<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#3e3e44" stroke-width="2.5"/><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="37.7" stroke-dashoffset="${(37.7 * (1 - f)).toFixed(1)}" stroke-linecap="round"/></svg>`;
+const drawNow = () => {
+  const n = now();
+  let left = 0, ind = n.ind ? '<i></i><i></i><i></i>' : '';
+  if (n.ind === 'ring' && s.phaseEndsAt) {
+    left = Math.max(0, Math.ceil((s.phaseEndsAt - (Date.now() + offset)) / 1000));
+    const key = `${s.runId}:${s.phaseEndsAt}`; if (key !== ringKey) { ringKey = key; ringTotal = Math.max(1, left); }
+    ind = ring(left / ringTotal);
+  }
+  for (const id of ['nowInd', 'barInd']) { $(id).className = 'ind ' + (n.ind && n.ind !== 'ring' ? n.ind : ''); $(id).innerHTML = ind; }
+  $('nowText').textContent = $('barText').textContent = n.text;
+  $('cd').textContent = n.ind === 'ring' && s.phaseEndsAt ? `0:${String(left).padStart(2, '0')}` : '';
+  $('face').classList.toggle('talk', n.ind === 'eq');
+};
+
+// ---- the show clock: real time since the run started, against 10 min + 1 min per Extend (rough, on purpose) ----
+const PLAN_S = 600, EXTEND_S = 60, extended = new Set();
+let planShown = PLAN_S;
+const mmss = t => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+const drawClock = () => {
+  if (s?.extend && s.segment) { const k = `${s.runId}:${s.extend.segmentId}`; s.extend.state === 'cancelled' ? extended.delete(k) : extended.add(k); }
+  const plan = PLAN_S + EXTEND_S * [...extended].filter(k => k.startsWith(`${s?.runId}:`)).length;
+  const [el, bar, rem] = $('clock').children;
+  if (plan !== planShown) { planShown = plan; rem.classList.remove('bump'); void rem.offsetWidth; rem.classList.add('bump'); }
+  const end = s?.status === 'running' ? Date.now() + offset : s?.lastSeen;
+  const t = s?.startedAt && end ? Math.max(0, Math.floor((end - s.startedAt) / 1000)) : 0;
+  el.textContent = mmss(t); rem.textContent = t < plan ? '-' + mmss(plan - t) : '+' + mmss(t - plan);
+  bar.firstElementChild.style.width = Math.min(100, t / plan * 100) + '%';
+};
+
+// ---- everything else follows the state ----
+function render() {
+  const live = running(), game = showNow() === 'password';
+  drawNow(); drawClock();
+  // which show
+  document.querySelectorAll('.show').forEach(b => { b.classList.toggle('on', b.dataset.show === showNow()); b.disabled = live; });
+  const st = $('start');
+  if (startErr && !(startErr.check ? startErr.check() : Date.now() < startErr.until)) startErr = null;
+  st.classList.toggle('going', !!launching); st.classList.toggle('blocked', !launching && !!startErr);
+  st.textContent = launching ? 'Starting…' : startErr ? startErr.text : live ? 'Running' : 'Start';
+  st.disabled = live && !launching;
+  // links and the gear's red dot
+  let bad = false;
+  for (const [id, r] of Object.entries(rows())) {
+    const row = $(id); row.querySelector('.dot').className = 'dot ' + (r.state === 'idle' ? '' : r.state);
+    row.querySelector('em').textContent = r.text; row.querySelector('.s-err').textContent = r.err || '';
+    bad ||= r.state === 'bad';
+  }
+  $('gear').classList.toggle('bad', bad);
+  if (document.activeElement !== $('ytUrl')) $('ytUrl').value = s?.youtube ? `https://youtu.be/${s.youtube}` : '';
+  $('bots').querySelector('.toggle').classList.toggle('off', s?.bots === false);
+  // the segment card
+  $('extDesc').textContent = game ? 'Extra chat bit' : 'One more story';
+  $('spdDesc').textContent = game ? 'Shorter lines' : 'Rank the rest fast';
+  $('segShow').textContent = game ? 'The Password Game' : 'Tier List';
+  $('pv-board').hidden = game; $('pv-pw').hidden = !game;   // the preview shows the picked game; the live game's frame covers the card
+  $('topicTag').hidden = game;
+  let name = 'Waiting for the show', card = '—', art = '', total = game ? 18 : 0, done = 0, current = 0;
+  if (live && game) {
+    done = Math.min(18, s.completed || 0); current = Math.min(18, done + 1);
+    name = s.phase === 'opening' ? 'Opening' : s.status === 'completed' ? 'All 18 rules' : `Rule ${current}`;
+    card = s.gameDetail || 'Playing'; art = String(current);
+  } else if (live) {
+    name = s.segment?.name || { opening: 'Opening', 'final-board': 'Final board', ending: 'Ending' }[s.phase] || 'Getting ready';
+    total = s.segment?.total || 0; done = s.segmentCompleted || 0; current = s.card?.index || 0;
+    card = s.phase === 'extend' ? 'Extra story' : s.card?.name || '—';
+    const logo = s.card && cards[s.card.id]?.logo;
+    art = logo ? `<img src="${/^https?:/.test(logo) ? logo : "/" + logo}" alt="" onerror="this.replaceWith(document.createTextNode('${(s.card.name[0] || '?').replace(/'/g, '')}'))">` : s.card ? s.card.name[0] : '';
+  }
+  $('segName').textContent = name; $('cardName').textContent = card;
+  if ($('art').dataset.v !== art) { $('art').dataset.v = art; $('art').innerHTML = art; }
+  $('steps').innerHTML = Array.from({ length: total }, (_, i) => `<i class="${i < done ? 'done' : i + 1 === current ? 'now' : ''}"></i>`).join('');
+  // Extend / Speed up
+  const ext = s?.extend, extArmed = live && !!ext && ['pending', 'applied'].includes(ext.state);
+  const spdArmed = live && (!!s.skip || s.accelerated);
+  for (const [el, armed, can] of [[$('extend'), extArmed, live && s.canExtend], [$('speed'), spdArmed, live && s.canSkip]]) {
+    if (el.classList.contains('err')) continue;
+    el.classList.toggle('armed', armed); el.classList.toggle('used', !armed && !can);
+    el.querySelector('em').textContent = el.id === 'extend' && live && ext?.state === 'completed' ? 'Used this segment' : '';
+  }
+  // whispers waiting for her next turn
+  const queued = (s?.whispers || []).filter(w => w.state === 'queued').length;
+  $('qdots').innerHTML = [0, 1, 2, 3, 4].map(i => `<i class="${i < queued ? 'on' : ''}"></i>`).join('');
+  $('qtext').textContent = whErr || (queued >= 5 ? 'Queue full' : queued ? `${queued} waiting for her next line` : '');
+  $('queue').hidden = !queued && !whErr;
+}
+setInterval(() => { if (s) { drawNow(); drawClock(); } }, 250);
+
+// ---- the broadcast picture ----
+// Its pages hold five live streams of their own. A browser opens at most 6 connections per host, so they load from the
+// other name of this machine (localhost <-> 127.0.0.1); otherwise they would starve this page's own requests.
+const other = `${location.protocol}//${location.hostname === '127.0.0.1' ? 'localhost' : '127.0.0.1'}:${location.port}`;
+for (const f of document.querySelectorAll('#stagebox iframe[data-src]')) f.src = other + f.dataset.src;
+// the picture keeps 16:9 inside its panel
+const fit = () => {
+  const r = $('program').getBoundingClientRect(), k = Math.min((r.width - 32) / 1920, (r.height - 32) / 1080);
+  $('screen').style.width = 1920 * k + 'px'; $('screen').style.height = 1080 * k + 'px'; $('stagebox').style.transform = `scale(${k})`;
+};
+addEventListener('resize', fit); fit();
+render();
+</script>
+</body>
+</html>

@@ -2,10 +2,9 @@
 node_modules/
 *.aux
 *.log
-!tests/*.log
 *.out
 *.synctex.gz
 htmls/
-avatar/school/runtime-cache/
-game/runs/
+stage/tts/school/runtime-cache/
+output/
 .playwright-mcp/
