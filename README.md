@@ -220,3 +220,13 @@ node stage/tts/start-school.mjs
 ```
 
 `resources/plan.md` holds the delivery requirements; `resources/progress.md` records verified progress and remaining blockers.
+
+## License
+
+The code is released under the [MIT License](LICENSE). It does not cover these parts, most of which belong to other people:
+
+- **The Live2D model "Alexia"** in `stage/assets/live2d/`, by Kyoki Studio, and the images of her in `docs/images/` and `stage/assets/console/`. Get the model from its creator and follow their terms.
+- **Fonts**: Fredoka and Noto Serif CJK, under the SIL Open Font License 1.1.
+- **Collected text**: the transcripts in `resources/transcript/`, and the jokes and facts in `shiori/persona.json` and `shows/tier-list/lineup.json` that name an outside source.
+- **Sound clips** in `stage/assets/sfx/`.
+- **Logos and product names** shown on the tier board, which belong to their owners.
